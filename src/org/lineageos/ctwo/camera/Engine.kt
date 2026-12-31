@@ -153,6 +153,34 @@ class Engine(
         openOnCam(lens)
     }
 
+    /** What is being recorded, or null. */
+    val recorded get() = recorder?.takeIf { it.active }?.spec
+
+    /**
+     * Goes on recording the same file with another camera. The picture stays still while it opens;
+     * the sound does not stop.
+     */
+    fun switchTo(l: Lens) = cam.post {
+        val r = recorder?.takeIf { it.active && !it.spec.highSpeed } ?: return@post
+        if (l.id == lens?.id || !l.sustains(r.spec.size, r.spec.fps)) return@post
+        generation++
+        focusArea = null
+        letGoOnCam()
+        shot?.abort()
+        shot = null
+        runCatching { session?.close() }
+        session = null
+        device?.close()
+        device = null
+        jpeg?.close()
+        jpeg = null
+        surface?.release()
+        surface = null
+        lastFrame = 0
+        lens = l
+        openOnCam(l)
+    }
+
     fun stop() = cam.post { closeOnCam() }
 
     fun release() {
@@ -245,8 +273,7 @@ class Engine(
         Mode.LAPSE -> Recorder.Spec(l.videoSize(settings), 30, lapse = settings.lapse)
         Mode.VIDEO, Mode.PRO_VIDEO -> {
             val s = l.videoSize(settings)
-            val top = if (mode == Mode.VIDEO) 60 else settings.videoFps
-            val rate = l.rates(s).lastOrNull { it <= minOf(top, settings.videoFps) } ?: 30
+            val rate = l.rate(settings, mode)
             Recorder.Spec(s, rate, highSpeed = rate > 60, hlg = settings.hlg && l.tenBit && rate <= 60)
         }
         else -> null
@@ -255,7 +282,9 @@ class Engine(
     private fun previewAspect() = settings.aspect(mode)
 
     private fun sessionOnCam(d: CameraDevice, l: Lens) {
-        val wanted = videoSpec(l)
+        // Set when only the camera changes, see [switchTo].
+        val going = recorder?.takeIf { it.active }
+        val wanted = going?.spec ?: videoSpec(l)
         if (mode == Mode.SLOW && wanted == null) return listener.onMessage(R.string.error_unsupported)
         val spec = wanted?.takeIf { !it.highSpeed || fast }
         upcoming = wanted?.takeIf { spec == null }
@@ -267,7 +296,7 @@ class Engine(
             if (spec?.hlg == true && l.hlgAlone) dynamicRangeProfile = DynamicRangeProfiles.HLG10
         })
         if (spec != null) {
-            val r = Recorder(context, spec, settings, storage)
+            val r = going ?: Recorder(context, spec, settings, storage)
             recorder = r
             outputs.add(OutputConfiguration(r.surface).apply {
                 if (spec.hlg) dynamicRangeProfile = DynamicRangeProfiles.HLG10
@@ -367,7 +396,9 @@ class Engine(
         if (l.zoom.upper > 1f) b.set(CaptureRequest.CONTROL_ZOOM_RATIO, zoom.coerceIn(l.zoom.lower, l.zoom.upper))
         val rate = video?.fps ?: if (upcoming != null && l.fpsRange(60, true) != null) 60 else 30
         l.fpsRange(rate, fixed = video != null || upcoming != null)?.let { b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
-        if (l.ois) b.set(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON)
+        if (l.ois) b.set(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
+            if (mode.video && settings.stabilization == Settings.STILL) CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF
+            else CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON)
         if (video != null && video.lapse == 1 && settings.stabilization in l.stabilization) {
             b.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, settings.stabilization)
         }

@@ -9,8 +9,8 @@ Camera app for the Motorola Edge 50 Ultra (`ctwo`) on LineageOS 24. It talks to 
 | Night | 12 handheld or 16 steady RAW frames with long exposures, plus the merged DNG |
 | Portrait | Live background blur |
 | Pro | ISO, shutter, focus, color temperature, EV, RAW + JPEG, bracketing |
-| Video | Up to 4K60, 24 to 60 fps, 4:3, 16:9, 20:9 or 1:1, HLG10, stabilization, pause |
-| Pro video | The same with manual controls and a flat profile, up to 240 fps at 1080p |
+| Video | Up to 4K60, 4:3, 16:9, 20:9 or 1:1, HLG10, stabilization, pause. Changes lens while recording |
+| Pro video | The same with manual controls and a flat profile, up to 240 fps at 1080p. The zoom stays in the cameras that have the chosen rate |
 | Slow motion | 1080p and 720p, at 120 and 240 fps (120 on the front camera) |
 | Time lapse | 5x to 300x |
 | Panorama, light trails | Built from preview frames |
@@ -43,6 +43,7 @@ python3 ../tools/test_informe.py
 - The camera does not expose the 50 and 64 MP modes.
 - The camera offers videos of up to 4624x3468, but the encoder stops at 8.8 MP per frame. The app only lists what both can do.
 - The sensor needs about 0.6 ms between frames, so the longest exposure is 1/280 at 240 fps and 1/129 at 120 fps.
+- On Auto, video records at 30 fps with the logical camera, which changes lens without a cut. At a fixed 24 or 60 the app opens the other camera itself: the picture stops for about half a second and the sound goes on.
 
 ## License
 Apache 2.0. `libs/core-3.5.3.jar` is [ZXing](https://github.com/zxing/zxing), copyright 2007 ZXing Authors, also Apache 2.0.

@@ -102,6 +102,16 @@ class Lens(val id: String, val chars: CameraCharacteristics) {
     /** Every rate that can be recorded at a size, slowest first. */
     fun rates(size: Size): List<Int> = listOf(24, 30, 60).filter { sustains(size, it) } + highSpeed(size)
 
+    /**
+     * The rate a video will have: the chosen one, or the next one down. Left to the app, plain video
+     * takes 30, where the logical camera moves between lenses by itself, and pro video up to 60.
+     */
+    fun rate(s: Settings, mode: Mode): Int {
+        val all = rates(videoSize(s)).filter { mode == Mode.PRO_VIDEO || it <= 60 }
+        val wanted = s.fps(mode)
+        return all.lastOrNull { it <= if (wanted > 0) wanted else if (mode == Mode.PRO_VIDEO) 60 else 30 } ?: 30
+    }
+
     private val videoSizes by lazy { map.getOutputSizes(MediaRecorder::class.java)?.toSet() ?: emptySet() }
 
     /** The camera offers larger videos than the encoder takes. */

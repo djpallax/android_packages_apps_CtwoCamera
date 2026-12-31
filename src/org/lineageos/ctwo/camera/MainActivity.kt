@@ -8,7 +8,6 @@ package org.lineageos.ctwo.camera
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -20,7 +19,6 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureResult
 import android.location.LocationListener
 import android.location.LocationManager
@@ -46,9 +44,7 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.SeekBar
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import com.google.zxing.BinaryBitmap
@@ -209,16 +205,34 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
         val logical = all.firstOrNull { it.logical && it.zoom.lower < 1f } ?: all.firstOrNull { it.logical }
         val smooth = logical != null && when (mode) {
             Mode.PHOTO -> !settings.ownEngine
-            Mode.VIDEO, Mode.LAPSE -> mode == Mode.LAPSE || logical.sustains(
-                logical.videoSize(settings), ratesAt(logical.videoSize(settings)).let { all ->
-                    all.lastOrNull { it <= settings.videoFps } ?: 30
-                })
+            Mode.LAPSE -> true
+            Mode.VIDEO -> settings.fps(mode).let { f ->
+                f == 0 || logical.sustains(logical.videoSize(settings), ratesAt(logical.videoSize(settings)).lastOrNull { it <= f } ?: 30)
+            }
             else -> false
         }
         if (smooth) return logical
         val main = mainLens(physical) ?: return all.firstOrNull()
         if (mode == Mode.SLOW || mode == Mode.PANORAMA) return main
-        return physical.filter { factorOf(it, main) <= factor + 0.05f }.maxByOrNull { factorOf(it, main) } ?: main
+        val able = able()
+        return able.filter { factorOf(it, main) <= factor + 0.05f }.maxByOrNull { factorOf(it, main) }
+            ?: able.minByOrNull { factorOf(it, main) } ?: main
+    }
+
+    /**
+     * The physical cameras the zoom can go through. Pro video keeps what was chosen: only the cameras
+     * with that rate, and while recording only the one in use.
+     */
+    private fun able(): List<Lens> {
+        val all = lenses.filter { !it.logical && it.focal > 0 }
+        val video = engine.recorded
+        val f = settings.fps(mode)
+        return when {
+            mode == Mode.PRO_VIDEO && video != null -> all.filter { it.id == lens?.id }
+            video != null -> all.filter { it.sustains(video.size, video.fps) }
+            mode == Mode.PRO_VIDEO && f != 0 -> all.filter { f in it.rates(it.videoSize(settings)) }
+            else -> all
+        }.ifEmpty { all }
     }
 
     private fun mainLens(physical: List<Lens>) = physical.minByOrNull { abs(it.equivalent - 24) }
@@ -237,6 +251,7 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
         cancelJoin()
         val l = pickLens() ?: return onMessage(R.string.error_open)
         lens = l
+        factor = factor.coerceIn(lowest, highest)
         applyZoom(l)
         // What was fixed at another rate may be impossible at this one.
         settings.iso = settings.iso?.coerceAtMost(engine.highestIso(l, mode))
@@ -258,14 +273,30 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
         engine.zoom = if (l.logical || main == null) factor else (factor / factorOf(l, main)).coerceAtLeast(1f)
     }
 
-    private val lowest get() = if (front || mode == Mode.SLOW) 1f else lenses.minOf { it.zoom.lower }.coerceAtMost(0.5f)
+    private val lowest: Float
+        get() {
+            if (front || mode == Mode.SLOW) return 1f
+            if (lens?.logical == false && mode.video) {
+                val main = mainLens(lenses.filter { !it.logical }) ?: return 1f
+                return able().minOf { factorOf(it, main) }
+            }
+            return lenses.minOf { it.zoom.lower }.coerceAtMost(0.5f)
+        }
     private val highest get() = if (front) 4f else 20f
 
     /** Changing lens reopens the camera, so while a finger moves ([done] false) it only crops. */
     private fun setFactor(f: Float, done: Boolean = true) {
         factor = f.coerceIn(lowest, highest)
         val l = pickLens() ?: return
-        if (done && l.id != lens?.id && !engine.recording) return restart()
+        if (done && l.id != lens?.id) {
+            if (!engine.recording) return restart()
+            if (mode == Mode.VIDEO) {
+                lens = l
+                applyZoom(l)
+                engine.switchTo(l)
+                return showLenses()
+            }
+        }
         applyZoom(lens ?: l)
         engine.update()
         if (done) showLenses()
@@ -582,7 +613,7 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
                     refresh()
                 })
             }
-            if (mode == Mode.VIDEO || mode == Mode.PRO_VIDEO) {
+            if (mode == Mode.PRO_VIDEO) {
                 if (rate <= 60) top.addView(chip("HLG", settings.hlg) { settings.hlg = !settings.hlg; restart() })
             }
             if (mode == Mode.PRO_VIDEO) top.addView(chip(getString(R.string.flat), settings.flat) {
@@ -668,7 +699,7 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
         if (front || mode == Mode.PANORAMA) return
         val main = mainLens(lenses.filter { !it.logical }) ?: return
         // Slow motion stays in the main camera, the only one of the back that has it.
-        val steps = if (mode == Mode.SLOW) listOf(1f) else (lenses.filter { !it.logical }.map { factorOf(it, main) }).distinct().sorted()
+        val steps = if (mode == Mode.SLOW) listOf(1f) else able().map { factorOf(it, main) }.distinct().sorted()
         val at = steps.lastOrNull { it <= factor + 0.05f } ?: steps.first()
         for (f in steps) {
             lensRow.addView(chip(ZoomBar.label(if (f == at) factor else f), f == at) { setFactor(f) })
@@ -695,7 +726,8 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
     private val rates: List<Int>
         get() = when (mode) {
             Mode.SLOW -> lens?.highSpeed(settings.slowSize)
-            Mode.PRO_VIDEO -> lens?.let { it.rates(it.videoSize(settings)) }
+            // Choosing one that only the main camera has goes to it.
+            Mode.PRO_VIDEO -> lenses.filter { !it.logical }.flatMap { it.rates(it.videoSize(settings)) }.distinct().sorted()
             else -> lens?.let { ratesAt(it.videoSize(settings)) }
         } ?: emptyList()
 
@@ -705,15 +737,19 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
     /** The rate it will really record at: the chosen one, or the next one down that exists. */
     private val rate: Int
         get() {
-            val wanted = if (mode == Mode.SLOW) settings.slowFps else settings.videoFps
-            return rates.lastOrNull { it <= wanted } ?: rates.firstOrNull() ?: 30
+            if (mode != Mode.SLOW) return lens?.rate(settings, mode) ?: 30
+            return rates.lastOrNull { it <= settings.slowFps } ?: rates.firstOrNull() ?: 30
         }
 
     /** What the current mode takes, for its button, or null when there is nothing to choose. */
     private fun shapeName(): String? = when (mode) {
         Mode.PHOTO, Mode.PRO, Mode.NIGHT -> ratios.first { it.first == settings.ratio }.second
         Mode.VIDEO, Mode.PRO_VIDEO, Mode.LAPSE -> heightName(videoHeight) + " " +
-            ratios.first { it.first == settings.videoRatio }.second + if (mode == Mode.LAPSE) "" else " · $rate fps"
+            ratios.first { it.first == settings.videoRatio }.second + when {
+                mode == Mode.LAPSE -> ""
+                settings.fps(mode) == 0 -> " · " + getString(R.string.rate_auto)
+                else -> " · $rate fps"
+            }
         Mode.SLOW -> heightName(settings.slowHeight) + " · $rate fps"
         else -> null
     }
@@ -741,14 +777,14 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
             Mode.VIDEO, Mode.PRO_VIDEO, Mode.LAPSE -> {
                 for ((k, name) in ratios) option(name, settings.videoRatio == k) { settings.videoRatio = k }
                 row = sizeRow
-                // Plain video changes to a camera that has it.
-                val able = if (mode == Mode.VIDEO) lenses else listOf(l)
-                for (h in Settings.HEIGHTS.filter { able.any { c -> c.records(settings.videoSize(it)) } }) {
+                for (h in Settings.HEIGHTS.filter { l.records(settings.videoSize(it)) }) {
                     option(heightName(h), videoHeight == h) { settings.videoHeight = h }
                 }
                 if (mode == Mode.LAPSE) return
                 row = rateRow
-                for (f in rates) option("$f fps", rate == f) { settings.videoFps = f }
+                val chosen = settings.fps(mode)
+                option(getString(R.string.rate_auto), chosen == 0) { settings.setFps(mode, 0) }
+                for (f in rates) option("$f fps", chosen != 0 && rate == f) { settings.setFps(mode, f) }
             }
             Mode.SLOW -> {
                 row = sizeRow
@@ -1146,60 +1182,10 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
 
     // -------------------------------------------------------------- settings
 
-    private fun showSettings() {
-        val list = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(12))
-        }
-        fun flag(title: Int, value: Boolean, set: (Boolean) -> Unit) = list.addView(Switch(this).apply {
-            setText(title)
-            isChecked = value
-            minHeight = dp(48)
-            setOnCheckedChangeListener { _, v -> set(v) }
-        })
-        fun choice(title: Int, names: List<String>, at: Int, set: (Int) -> Unit) {
-            list.addView(TextView(this).apply { setText(title); setPadding(0, dp(10), 0, 0) })
-            val r = row().apply { gravity = Gravity.START }
-            names.forEachIndexed { i, n ->
-                r.addView(chip(n, i == at) {
-                    set(i)
-                    for (k in names.indices) (r.getChildAt(k) as TextView).setTextColor(if (k == i) ACCENT else Color.WHITE)
-                })
-            }
-            list.addView(scroll(r))
-        }
-        flag(R.string.set_grid, settings.grid) { settings.grid = it }
-        flag(R.string.set_level, settings.level) { settings.level = it }
-        flag(R.string.set_sound, settings.sound) { settings.sound = it }
-        flag(R.string.set_qr, settings.qr) { settings.qr = it }
-        flag(R.string.set_mirror, settings.mirror) { settings.mirror = it }
-        flag(R.string.set_location, settings.location) {
-            settings.location = it
-            if (it) requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION), 2) else locate()
-        }
-        flag(R.string.set_raw, settings.saveRaw) { settings.saveRaw = it }
-        flag(R.string.set_histogram, settings.histogram) { settings.histogram = it }
-        flag(R.string.set_peaking, settings.peaking) { settings.peaking = it }
-        flag(R.string.set_zebra, settings.zebra) { settings.zebra = it }
-        flag(R.string.set_false_color, settings.falseColor) { settings.falseColor = it }
-        flag(R.string.set_hevc, settings.hevc) { settings.hevc = it }
-        flag(R.string.set_telemetry, settings.telemetry) { settings.telemetry = it }
-        val modes = listOf(CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF, CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON,
-            CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION)
-        choice(R.string.set_stabilization, listOf(getString(R.string.stab_ois), getString(R.string.stab_video),
-            getString(R.string.stab_preview)), modes.indexOf(settings.stabilization)) { settings.stabilization = modes[it] }
-        val levels = engine.lens?.torchLevels ?: 1
-        if (levels > 1) choice(R.string.set_torch, (1..levels).map { it.toString() }, settings.torch - 1) { settings.torch = it + 1 }
-        choice(R.string.set_microphone, listOf(getString(R.string.mic_camera), getString(R.string.mic_raw),
-            getString(R.string.mic_voice)), settings.microphone) { settings.microphone = it }
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle(R.string.settings)
-            .setView(ScrollView(this).apply { addView(list) })
-            .setPositiveButton(android.R.string.ok, null)
-            .setOnDismissListener { restart() }
-            .show()
-    }
+    private fun showSettings() = SettingsScreen(this, settings, engine.lens?.torchLevels ?: 1, { on ->
+        if (on) requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION), 2) else locate()
+    }) { restart() }.show()
 
     companion object {
         private const val TAG = "CtwoCamera"

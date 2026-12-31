@@ -60,7 +60,7 @@ class Settings(context: Context) {
     var saveRaw by flag("saveRaw", true)
     /** Develop photos with our own multi-frame engine instead of the camera's. */
     var ownEngine by flag("ownEngine", false)
-    var telemetry by flag("telemetry", false)
+    var telemetry by flag("diagnostics", false)
     var hlg by flag("hlg", false)
     var flat by flag("flat", false)
     var hevc by flag("hevc", true)
@@ -73,16 +73,24 @@ class Settings(context: Context) {
     var photoSize by number("photoSize", 0)  // 0 largest, 1 medium, 2 small
     var videoHeight by number("videoHeight", 2160)
     var videoRatio by number("videoRatio", 1) // as ratio
-    var videoFps by number("videoFps", 30)
+    /** Frames per second of video and of pro video. 0 lets the app choose. */
+    private var plainFps by number("plainFps", 0)
+    private var proFps by number("videoFps", 0)
     var slowHeight by number("slowHeight", 1080)
     var slowFps by number("slowFps", 240)
     var lapse by number("lapse", 10)
+    /** A video stabilization mode of Camera2, or [STILL] to stop the lens too. */
     var stabilization by number("stabilization", CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON)
     var microphone by number("microphone", 0) // 0 camcorder, 1 unprocessed, 2 voice
     var longSeconds by number("longSeconds", 4)
     var longLighten by flag("longLighten", true)
     var bracket by number("bracket", 1)       // shots of the exposure bracket
     var look by number("look", 0)
+
+    fun fps(mode: Mode) = if (mode == Mode.PRO_VIDEO) proFps else plainFps
+    fun setFps(mode: Mode, v: Int) = if (mode == Mode.PRO_VIDEO) proFps = v else plainFps = v
+
+    fun reset() = p.edit().clear().apply()
 
     // Manual controls. Null means automatic.
     var iso: Int? = null
@@ -128,6 +136,7 @@ class Settings(context: Context) {
     fun photoLimit(choice: Int = photoSize) = when (choice) { 1 -> Size(3264, 3264); 2 -> Size(1920, 1920); else -> null }
 
     companion object {
+        const val STILL = -1
         /** Video sizes, by the height they have at 16:9. */
         val HEIGHTS = intArrayOf(2304, 2160, 1836, 1080, 720, 540)
     }
