@@ -44,6 +44,7 @@ import android.view.Surface
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
+import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.log2
@@ -69,6 +70,8 @@ class Engine(
         fun onSaved(uri: Uri, thumb: Bitmap?)
         fun onShutter()
         fun onBusy(jobs: Int)
+        /** A photo that can be improved is ready. */
+        fun onLater()
         fun onMessage(text: Int, detail: String? = null)
         fun onRecording(active: Boolean)
     }
@@ -83,6 +86,9 @@ class Engine(
     private val cam = Handler(thread.looper)
     private val io = Executors.newSingleThreadExecutor()
     private val develop = Executors.newSingleThreadExecutor()
+    private val disk = Executors.newSingleThreadExecutor()
+    private val writing = AtomicInteger()
+    private val later = Later(context)
     private val jobs = AtomicInteger()
 
     val lenses: List<Lens> = Lens.all(cm)
@@ -100,6 +106,8 @@ class Engine(
     @Volatile var mode = Mode.PHOTO
         private set
     @Volatile var zoom = 1f
+    /** As [Settings.improve]. Set before [start]. */
+    @Volatile var improve = 0
     /** Rotation of the phone, in degrees clockwise from portrait. */
     @Volatile var rotation = 0
     @Volatile var location: Location? = null
@@ -189,6 +197,7 @@ class Engine(
             closeOnCam()
             io.shutdown()
             develop.shutdown()
+            disk.shutdown()
         }
         thread.quitSafely()
     }
@@ -243,6 +252,8 @@ class Engine(
         fast = false
         shot?.abort()
         shot = null
+        laterShot?.finish()
+        laterShot = null
         runCatching { session?.close() }
         session = null
         device?.close()
@@ -251,8 +262,8 @@ class Engine(
         recorder = null
         jpeg?.close()
         jpeg = null
-        // Queued DNG files still read from this one.
-        raw?.let { r -> io.execute { r.close() } }
+        // Queued DNG files and bursts still read from this one.
+        raw?.let { r -> io.execute { disk.execute { r.close() } } }
         raw = null
         pairs.clear()
         surface?.release()
@@ -304,14 +315,13 @@ class Engine(
         }
         val own = usesRaw(l)
         val wantsJpeg = when (mode) {
-            Mode.PHOTO -> !own
-            Mode.PRO, Mode.PORTRAIT, Mode.DOCUMENT -> true
+            Mode.PHOTO, Mode.PRO, Mode.PORTRAIT, Mode.DOCUMENT -> true
             Mode.VIDEO, Mode.PRO_VIDEO -> spec != null && spec.fps <= 30 && !spec.hlg
             else -> false
         }
         if (wantsJpeg) {
             val limit = if (mode == Mode.PORTRAIT) l.bokeh else if (spec != null) Size(3840, 2160)
-            else if (mode == Mode.DOCUMENT) null else settings.photoLimit()
+            else if (mode == Mode.DOCUMENT || own) null else settings.photoLimit()
             val s = l.photoSize(if (mode == Mode.DOCUMENT) 4f / 3 else previewAspect(), limit)
             jpeg = ImageReader.newInstance(s.width, s.height, ImageFormat.JPEG, 6).also {
                 it.setOnImageAvailableListener({ r -> onJpeg(r) }, cam)
@@ -320,7 +330,7 @@ class Engine(
         }
         if (own || (mode == Mode.PRO && l.raw && settings.saveRaw)) {
             l.rawSize()?.let { s ->
-                raw = ImageReader.newInstance(s.width, s.height, ImageFormat.RAW_SENSOR, 6).also {
+                raw = ImageReader.newInstance(s.width, s.height, ImageFormat.RAW_SENSOR, if (mode == Mode.PHOTO) LATER_FRAMES + 2 else 6).also {
                     it.setOnImageAvailableListener({ r -> onRaw(r) }, cam)
                     outputs.add(OutputConfiguration(it.surface))
                 }
@@ -355,7 +365,7 @@ class Engine(
     }
 
     /** Photos developed here instead of by the camera: night, and photo when chosen. */
-    private fun usesRaw(l: Lens) = l.raw && !l.logical && (mode == Mode.NIGHT || (mode == Mode.PHOTO && settings.ownEngine))
+    private fun usesRaw(l: Lens) = l.raw && !l.logical && (mode == Mode.NIGHT || (mode == Mode.PHOTO && improve != 0))
 
     // -------------------------------------------------------------- requests
 
@@ -673,7 +683,10 @@ class Engine(
     private fun jpegRotation(l: Lens) =
         if (l.front) (l.orientation - rotation + 360) % 360 else (l.orientation + rotation) % 360
 
-    fun takePhoto() = cam.post { photoOnCam() }
+    fun takePhoto() = cam.post {
+        ImproveService.lastShot = SystemClock.elapsedRealtime()
+        photoOnCam()
+    }
 
     /** Keeps shooting until [endBurst]. */
     fun startBurst() = cam.post {
@@ -688,12 +701,13 @@ class Engine(
         val l = lens ?: return
         if (session == null) return
         when {
-            usesRaw(l) && raw != null -> burstShotOnCam(l)
+            mode == Mode.NIGHT && usesRaw(l) && raw != null -> burstShotOnCam(l)
             jpeg == null -> listener.onMessage(R.string.error_unsupported)
             // The flash needs a metering flash first.
             !recording && !mode.video && l.flash && settings.iso == null && settings.exposure == null &&
                 (settings.flash == 2 || (settings.flash == 1 && aeState == CaptureResult.CONTROL_AE_STATE_FLASH_REQUIRED)) ->
                 precaptureOnCam()
+            usesRaw(l) && raw != null && !recording && settings.flash != 2 -> laterShotOnCam(l)
             else -> jpegShotOnCam()
         }
     }
@@ -731,6 +745,17 @@ class Engine(
     private val jpegResults = LinkedHashMap<Long, CaptureResult>()
     private var dng = false
 
+    private fun stillOnCam(l: Lens, out: ImageReader): CaptureRequest.Builder? {
+        val b = requestOnCam(if (recording) CameraDevice.TEMPLATE_VIDEO_SNAPSHOT
+            else CameraDevice.TEMPLATE_STILL_CAPTURE) ?: return null
+        b.addTarget(out.surface)
+        b.set(CaptureRequest.JPEG_ORIENTATION, jpegRotation(l))
+        b.set(CaptureRequest.JPEG_QUALITY, 97)
+        location?.let { b.set(CaptureRequest.JPEG_GPS_LOCATION, it) }
+        if (!recording && mode != Mode.PRO) b.set(CaptureRequest.CONTROL_ENABLE_ZSL, true)
+        return b
+    }
+
     private fun jpegShotOnCam() {
         val s = session ?: return
         val l = lens ?: return
@@ -738,18 +763,12 @@ class Engine(
         val steps = if (mode == Mode.PRO) settings.bracket.coerceIn(1, 5) else 1
         try {
             val requests = (0 until steps).map { i ->
-                val b = requestOnCam(if (recording) CameraDevice.TEMPLATE_VIDEO_SNAPSHOT
-                    else CameraDevice.TEMPLATE_STILL_CAPTURE) ?: return
-                b.addTarget(out.surface)
+                val b = stillOnCam(l, out) ?: return
                 if (recording) {
                     surface?.let { b.addTarget(it) }
                     recorder?.let { b.addTarget(it.surface) }
                 }
                 if (mode == Mode.PRO) raw?.let { b.addTarget(it.surface) }
-                b.set(CaptureRequest.JPEG_ORIENTATION, jpegRotation(l))
-                b.set(CaptureRequest.JPEG_QUALITY, 97)
-                location?.let { b.set(CaptureRequest.JPEG_GPS_LOCATION, it) }
-                if (!recording && mode != Mode.PRO) b.set(CaptureRequest.CONTROL_ENABLE_ZSL, true)
                 if (steps > 1) {
                     val k = 2.0.pow((i - steps / 2) * 4.0 / (steps - 1))
                     exposureOnCam(b, l, iso, (exposure * k).toLong(), 33_333_333L)
@@ -784,16 +803,20 @@ class Engine(
         val img = runCatching { reader.acquireNextImage() }.getOrNull() ?: return
         val t = img.timestamp
         val bytes = img.use { i -> i.planes[0].buffer.let { b -> ByteArray(b.remaining()).also { b.get(it) } } }
-        if (holding) jpegShotOnCam()
+        if (holding) {
+            ImproveService.lastShot = SystemClock.elapsedRealtime()
+            jpegShotOnCam()
+        }
         val l = lens ?: return
         val r = jpegResults.remove(t)
         val job = Finish(l, r, mode, Look.entries[settings.look], settings.ratio == 2,
-            l.front && settings.mirror, location)
+            l.front && settings.mirror, location, improvable.remove(t))
         busy(1)
         io.execute {
             try {
                 savePhoto(bytes, job)
             } catch (e: Throwable) {
+                job.later?.photo(null, "")
                 Log.e(TAG, "save", e)
                 listener.onMessage(R.string.error_save, e.message)
             } finally {
@@ -803,16 +826,20 @@ class Engine(
     }
 
     private class Finish(val lens: Lens, val result: CaptureResult?, val mode: Mode, val look: Look,
-                         val square: Boolean, val mirror: Boolean, val where: Location?)
+                         val square: Boolean, val mirror: Boolean, val where: Location?,
+                         val later: LaterShot?)
 
     private fun savePhoto(bytes: ByteArray, f: Finish) {
-        val name = "IMG_${storage.stamp()}.jpg"
+        val stem = "IMG_${storage.stamp()}"
+        val name = "$stem.jpg"
         val document = f.mode == Mode.DOCUMENT
         val square = f.square && (f.mode == Mode.PHOTO || f.mode == Mode.PRO)
         val look = f.look != Look.NONE && (f.mode == Mode.PHOTO || f.mode == Mode.PORTRAIT)
         if (!document && !square && !look && !f.mirror) {
             val uri = storage.write(name, "image/jpeg") { it.write(bytes) }
-            return listener.onSaved(uri, thumbnail(bytes))
+            listener.onSaved(uri, thumbnail(bytes))
+            f.later?.photo(uri, stem)
+            return
         }
         val turn = turnOf(bytes)
         var bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
@@ -833,6 +860,7 @@ class Engine(
         if (look) Native.look(bmp, f.look.v)
         val uri = storage.writeBitmap(name, bmp, rotate, f.mirror, Storage.exif(f.lens, f.result), f.where)
         listener.onSaved(uri, small(bmp, rotate))
+        f.later?.photo(uri, stem)
     }
 
     private fun page(src: Bitmap, c: FloatArray): Bitmap {
@@ -853,13 +881,7 @@ class Engine(
     }
 
     /** Clockwise degrees the EXIF orientation of a JPEG asks for. */
-    private fun turnOf(bytes: ByteArray) = when (android.media.ExifInterface(bytes.inputStream())
-        .getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) {
-        android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90
-        android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180
-        android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270
-        else -> 0
-    }
+    private fun turnOf(bytes: ByteArray) = Later.turnOf(android.media.ExifInterface(bytes.inputStream()))
 
     private fun thumbnail(bytes: ByteArray): Bitmap? = runCatching {
         val b = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = 16 })
@@ -928,7 +950,8 @@ class Engine(
     private fun onRaw(reader: ImageReader) {
         val i = runCatching { reader.acquireNextImage() }.getOrNull() ?: return
         val b = shot
-        if (b != null) b.image(i) else if (dng) pairs.image(i) else i.close()
+        val k = laterShot
+        if (b != null) b.image(i) else if (k != null) k.image(i) else if (dng) pairs.image(i) else i.close()
     }
 
     /** A burst copied to native memory frame by frame, then merged off the camera thread. */
@@ -936,12 +959,10 @@ class Engine(
         private val handle = Native.burstCreate(size.width, size.height)
         private val size = size
         private val rotation = jpegRotation(lens)
-        private val night = mode == Mode.NIGHT
-        private val look = Look.entries[settings.look]
         private val where = location
         private val zoom = this@Engine.zoom.coerceAtLeast(1f)
         private val aspect = if (settings.square(mode)) 1f else previewAspect()
-        private val keepRaw = settings.saveRaw && night
+        private val keepRaw = settings.saveRaw
         private var got = 0
         private var lost = 0
         private var result: CaptureResult? = null
@@ -994,19 +1015,6 @@ class Engine(
 
         fun abort() = finish()
 
-        /** RAW always covers the whole sensor: crop it to the zoom and shape on screen. */
-        private fun framed(b: Bitmap): Bitmap {
-            var w = b.width / zoom
-            var h = b.height / zoom
-            if (w / h > aspect) w = h * aspect else h = w / aspect
-            val cw = w.toInt().coerceIn(64, b.width)
-            val ch = h.toInt().coerceIn(64, b.height)
-            if (b.width - cw < 16 && b.height - ch < 16) return b
-            val c = Bitmap.createBitmap(b, (b.width - cw) / 2, (b.height - ch) / 2, cw, ch)
-            b.recycle()
-            return if (c.isMutable) c else c.copy(Bitmap.Config.ARGB_8888, true).also { c.recycle() }
-        }
-
         private fun process(r: CaptureResult) {
             var bmp = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
             val map = r.get(CaptureResult.STATISTICS_LENS_SHADING_CORRECTION_MAP)
@@ -1020,9 +1028,9 @@ class Engine(
                 map?.columnCount ?: 0, map?.rowCount ?: 0, bmp)
             checkNotNull(info) { "develop" }
             Log.i(TAG, "burst: ${info.joinToString()} (reference, used %, merge ms, develop ms)")
-            bmp = framed(bmp)
-            if (look != Look.NONE && !night) Native.look(bmp, look.v)
-            val name = "IMG_${storage.stamp()}" + if (night) "_NIGHT" else ""
+            lens.warp?.let { Native.unwarp(bmp, it) }
+            bmp = Later.framed(bmp, zoom, aspect)
+            val name = "IMG_${storage.stamp()}_NIGHT"
             val uri = storage.writeBitmap("$name.jpg", bmp, rotation, false, Storage.exif(lens, r), where)
             listener.onSaved(uri, small(bmp, rotation))
             bmp.recycle()
@@ -1036,6 +1044,155 @@ class Engine(
                     }
                 }
             }
+        }
+    }
+
+    private var laterShot: LaterShot? = null
+    /** The photo of each [LaterShot], by the time of its frame. */
+    private val improvable = java.util.concurrent.ConcurrentHashMap<Long, LaterShot>()
+
+    /** The photo of the camera, plus a RAW burst that goes to disk to improve it later. */
+    private inner class LaterShot(private val lens: Lens, private val gain: Float, size: Size) {
+        private val draft = later.Draft(size.width, size.height)
+        private val look = Look.entries[settings.look]
+        private val info = JSONObject()
+            .put("turn", jpegRotation(lens))
+            .put("mirror", lens.front && settings.mirror)
+            .put("zoom", zoom.coerceAtLeast(1f).toDouble())
+            .put("zoomed", when (size.width) { 3840 -> 0.5; 4624 -> 3.0; else -> 1.0 })
+            .put("aspect", (if (settings.square(mode)) 1f else previewAspect()).toDouble())
+        private val go = improve == 1
+        private var came = 0
+        private var result: CaptureResult? = null
+        private var uri: Uri? = null
+        private var name = ""
+        private var photoDone = false
+        private var closed = false
+        @Volatile private var broken = false
+
+        fun image(i: Image) {
+            came++
+            writing.incrementAndGet()
+            disk.execute {
+                try {
+                    i.use { draft.add(it.planes[0].buffer, it.planes[0].rowStride) }
+                } catch (e: Throwable) {
+                    Log.e(TAG, "burst", e)
+                    broken = true
+                } finally {
+                    writing.decrementAndGet()
+                }
+            }
+            check()
+        }
+
+        fun result(r: CaptureResult) {
+            if (result == null) result = r
+            check()
+        }
+
+        fun lost() {
+            came++
+            check()
+        }
+
+        /** From any thread: where the photo was saved, or null. */
+        fun photo(u: Uri?, stem: String) {
+            cam.post {
+                uri = u
+                name = stem
+                photoDone = true
+                check()
+            }
+        }
+
+        private fun check() {
+            if (came < LATER_FRAMES || result == null) return
+            // Lets the next shot begin while the camera finishes this photo.
+            if (laterShot === this) laterShot = null
+            if (photoDone) finish()
+        }
+
+        fun finish() {
+            if (closed) return
+            closed = true
+            if (laterShot === this) laterShot = null
+            improvable.values.remove(this)
+            val r = result
+            val u = uri
+            if (r == null || u == null) return disk.execute { draft.cancel() }
+            info.put("params", Later.array(params(lens, r, gain)))
+            r.get(CaptureResult.STATISTICS_LENS_SHADING_CORRECTION_MAP)?.let { m ->
+                info.put("shading", Later.array(FloatArray(m.gainFactorCount).also { m.copyGainFactors(it, 0) }))
+                info.put("sw", m.columnCount).put("sh", m.rowCount)
+            }
+            lens.warp?.let { info.put("warp", Later.array(it)) }
+            if (look != Look.NONE) info.put("look", Later.array(look.v))
+            busy(1)
+            disk.execute {
+                try {
+                    if (broken) draft.cancel() else draft.commit(u, name, info, go)
+                    if (!broken) listener.onLater()
+                } catch (e: Throwable) {
+                    // The photo is safe; only the chance to improve it is lost.
+                    Log.e(TAG, "burst", e)
+                    draft.cancel()
+                    listener.onMessage(R.string.error_later)
+                } finally {
+                    busy(-1)
+                }
+            }
+        }
+    }
+
+    private fun laterShotOnCam(l: Lens) {
+        val s = session ?: return
+        val out = raw ?: return
+        val photo = jpeg ?: return
+        if (laterShot != null || writing.get() > 0) return listener.onMessage(R.string.wait_burst)
+        if (!later.room) {
+            listener.onMessage(R.string.error_room)
+            return jpegShotOnCam()
+        }
+        // A boosted frame is already that much darker in the RAW: do not take light away twice.
+        val under = (HDR / (boost / 100f)).coerceIn(1f, HDR)
+        val b = LaterShot(l, boost / 100f * under, Size(out.width, out.height))
+        laterShot = b
+        try {
+            // Under-expose to keep the highlights; the merge pays for the noise.
+            val exp = max(l.exposure.lower, (exposure / under).toLong())
+            val burst = (0 until LATER_FRAMES).map {
+                val q = requestOnCam(CameraDevice.TEMPLATE_STILL_CAPTURE)!!
+                q.addTarget(out.surface)
+                q.set(CaptureRequest.CONTROL_AWB_LOCK, true)
+                exposureOnCam(q, l, iso, exp, 33_333_333L)
+                q.build()
+            }
+            val first = stillOnCam(l, photo)!!.build()
+            s.captureBurst(listOf(first) + burst, object : CameraCaptureSession.CaptureCallback() {
+                override fun onCaptureStarted(s: CameraCaptureSession, q: CaptureRequest, t: Long, n: Long) {
+                    if (q !== first && q != first) return
+                    improvable[t] = b
+                    listener.onShutter()
+                }
+
+                override fun onCaptureCompleted(s: CameraCaptureSession, q: CaptureRequest, r: TotalCaptureResult) {
+                    if (q != first) return b.result(r)
+                    r.get(CaptureResult.SENSOR_TIMESTAMP)?.let { jpegResults[it] = r }
+                    while (jpegResults.size > 24) jpegResults.remove(jpegResults.keys.first())
+                }
+
+                override fun onCaptureFailed(s: CameraCaptureSession, q: CaptureRequest,
+                                             f: android.hardware.camera2.CaptureFailure) {
+                    if (q != first) return b.lost()
+                    listener.onMessage(R.string.error_capture, "${f.reason}")
+                    b.photo(null, "")
+                }
+            }, cam)
+            cam.postDelayed({ b.finish() }, 10_000)
+        } catch (e: Exception) {
+            b.finish()
+            fail(R.string.error_capture, e)
         }
     }
 
@@ -1097,26 +1254,15 @@ class Engine(
         if (shot != null) return listener.onMessage(R.string.wait_burst)
         val total = iso.toDouble() * exposure
         var gain = boost / 100f
-        val exp: Long
-        val sens: Int
-        val frames: Int
-        if (mode == Mode.NIGHT) {
-            // Longer frames at a lower ISO. By hand, 1/10 s is what the OIS can hold.
-            // In good light the lowest ISO sets the limit.
-            exp = (if (steady) 250_000_000L else max(exposure, 100_000_000L).coerceAtMost(125_000_000L))
-                .coerceAtMost((total / l.iso.lower).toLong())
-            sens = (total / exp).toInt().coerceAtLeast(l.iso.lower)
-            frames = if (steady) 16 else 12
-        } else {
-            // Under-expose to keep the highlights; the merge pays for the noise.
-            exp = max(l.exposure.lower, (exposure / HDR).toLong())
-            sens = iso
-            gain *= HDR
-            frames = 8
-        }
+        // Longer frames at a lower ISO. By hand, 1/10 s is what the OIS can hold.
+        // In good light the lowest ISO sets the limit.
+        val exp = (if (steady) 250_000_000L else max(exposure, 100_000_000L).coerceAtMost(125_000_000L))
+            .coerceAtMost((total / l.iso.lower).toLong())
+        val sens = (total / exp).toInt().coerceAtLeast(l.iso.lower)
+        val frames = if (steady) 16 else 12
         val realExp = exp.coerceIn(l.exposure.lower, l.exposure.upper)
         val realIso = sens.coerceIn(l.iso.lower, l.iso.upper)
-        if (mode == Mode.NIGHT) gain *= (total / (realExp.toDouble() * realIso)).toFloat().coerceIn(1f, 8f)
+        gain *= (total / (realExp.toDouble() * realIso)).toFloat().coerceIn(1f, 8f)
         val b = BurstShot(l, frames, gain, Size(out.width, out.height))
         shot = b
         try {
@@ -1194,6 +1340,7 @@ class Engine(
         try {
             r.start(cam)
             repeatOnCam()
+            ImproveService.recording = true
             if (r.spec.lapse > 1) cam.post(lapseTick)
             listener.onRecording(true)
         } catch (e: Exception) {
@@ -1235,6 +1382,7 @@ class Engine(
         if (fast) runCatching { session?.stopRepeating() } else if (session != null) repeatOnCam()
         cam.removeCallbacks(lapseTick)
         val uri = r.stop()
+        ImproveService.recording = false
         listener.onRecording(false)
         if (uri == null) return listener.onMessage(R.string.error_record)
         io.execute {
@@ -1267,6 +1415,7 @@ class Engine(
     }
 
     companion object {
+        private const val LATER_FRAMES = 8
         private const val BLANKING = 600_000L
         private const val FAST_ISO = 6400
         private const val HIDDEN = 0.33

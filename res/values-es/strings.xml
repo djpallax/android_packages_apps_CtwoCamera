@@ -27,7 +27,6 @@
     <string name="flash_auto">Auto</string>
     <string name="flash_on">Sí</string>
     <string name="flash_torch">Linterna</string>
-    <string name="own_engine">Multicuadro</string>
     <string name="flat">Plano</string>
     <string name="mark">Marcar un problema</string>
     <string name="marked">Momento marcado</string>
@@ -87,7 +86,6 @@
     <string name="group_pro">Modos Pro</string>
     <string name="group_screen">Pantalla y sonido</string>
     <string name="group_more">Privacidad y otros</string>
-    <string name="own_engine_text">Junta 8 tomas rápidas en una sola foto, con menos ruido y más detalle en sombras y luces. Tarda más en guardar. Modo Foto.</string>
     <string name="set_raw_text">Pro y Noche guardan además un DNG con todos los datos del sensor, para editar después. Ocupa mucho más que un JPEG.</string>
     <string name="set_mirror_text">Las guarda tal como te ves en la pantalla.</string>
     <string name="set_qr_text">Muestra el contenido de códigos QR y de barras. No abre nada hasta que lo tocás.</string>
@@ -117,4 +115,47 @@
     <string name="set_reset_text">Vuelve a como vino la app.</string>
     <string name="set_reset_ask">Tus fotos y videos no se tocan.</string>
     <string name="set_reset_do">Restablecer</string>
+    <string name="improve">Mejorar fotos</string>
+    <string name="improve_off">Foto normal</string>
+    <string name="improve_off_text">Solo lo que hace la cámara. Zoom continuo entre lentes.</string>
+    <string name="improve_now">Mejorar al instante</string>
+    <string name="improve_now_text">La foto aparece enseguida y al rato se reemplaza por la mejorada. Junta 8 tomas rápidas, con menos ruido y más detalle en sombras y luces.</string>
+    <string name="improve_later">Mejorar cuando yo diga</string>
+    <string name="improve_later_text">Lo mismo, pero las tomas quedan esperando. Para sacar muchas fotos seguidas. Cada una ocupa unos 200 MB hasta entonces.</string>
+    <string name="improve_off_short">No</string>
+    <string name="improve_now_short">Ya</string>
+    <string name="improve_later_short">Después</string>
+    <string name="improve_list">Fotos para mejorar</string>
+    <string name="improve_list_text">Empezar, pausar, comparar y elegir con cuál quedarte. Aprende de lo que elegís.</string>
+    <string name="improve_all">Mejorar todas (%1$d)</string>
+    <string name="improve_one">Mejorar</string>
+    <string name="improve_no">No mejorar</string>
+    <string name="improve_none">Todavía no hay nada. Elegí ✨ en el modo Foto y sacá algunas.</string>
+    <string name="improve_count">%1$d de %2$d</string>
+    <string name="improving">Mejorando fotos</string>
+    <string name="wait_shooting">En espera mientras sacás fotos o grabás</string>
+    <string name="wait_heat">Esperando que se enfríe el teléfono</string>
+    <string name="wait_battery">En espera: queda poca batería</string>
+    <string name="state_done">Mejorada</string>
+    <string name="state_working">Mejorando…</string>
+    <string name="state_failed">No se pudo mejorar</string>
+    <string name="state_queued">En la cola</string>
+    <string name="state_waiting">Esperando que la inicies</string>
+    <string name="compare">Comparar</string>
+    <string name="compare_better">Mejorada. Mantené apretado para ver la original.</string>
+    <string name="compare_first">Original</string>
+    <string name="error_later">La foto se guardó, pero no se va a poder mejorar</string>
+    <string name="error_room">Queda poco espacio para mejorarla: foto normal</string>
+    <plurals name="improve_waiting">
+        <item quantity="one">%d foto para mejorar</item>
+        <item quantity="other">%d fotos para mejorar</item>
+    </plurals>
+    <string name="state_kept">La de la cámara ya era mejor: quedó esa</string>
+    <string name="remove">Quitar de la lista</string>
+    <string name="keep_first">Quedarme la original</string>
+    <string name="keep_better">Quedarme la mejorada</string>
+    <string name="state_chose_first">Elegiste la de la cámara</string>
+    <string name="state_chose_better">Elegiste la mejorada</string>
+    <string name="forget">Olvidar lo aprendido</string>
+    <plurals name="learnt"><item quantity="one">Aprendió de %d elección tuya, solo en este teléfono</item><item quantity="many">Aprendió de %d elecciones tuyas, solo en este teléfono</item><item quantity="other">Aprendió de %d elecciones tuyas, solo en este teléfono</item></plurals>
 </resources>

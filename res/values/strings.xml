@@ -27,7 +27,6 @@
     <string name="flash_auto">Auto</string>
     <string name="flash_on">On</string>
     <string name="flash_torch">Torch</string>
-    <string name="own_engine">Multi-frame</string>
     <string name="flat">Flat</string>
     <string name="mark">Mark a problem</string>
     <string name="marked">Moment marked</string>
@@ -87,7 +86,6 @@
     <string name="group_pro">Pro modes</string>
     <string name="group_screen">Screen and sound</string>
     <string name="group_more">Privacy and more</string>
-    <string name="own_engine_text">Merges 8 quick shots into one photo, with less noise and more detail in shadows and highlights. Takes longer to save. Photo mode.</string>
     <string name="set_raw_text">Pro and Night also save a DNG with all the sensor data, to edit later. Much larger than a JPEG.</string>
     <string name="set_mirror_text">Saves them as you see them on screen.</string>
     <string name="set_qr_text">Shows the content of QR and bar codes. Nothing opens until you tap it.</string>
@@ -117,4 +115,47 @@
     <string name="set_reset_text">Back to how the app came.</string>
     <string name="set_reset_ask">Your photos and videos are not touched.</string>
     <string name="set_reset_do">Reset</string>
+    <string name="improve">Improve photos</string>
+    <string name="improve_off">Normal photo</string>
+    <string name="improve_off_text">Only what the camera makes. Smooth zoom between lenses.</string>
+    <string name="improve_now">Improve right away</string>
+    <string name="improve_now_text">The photo shows up at once and is replaced by the improved one shortly after. It joins 8 quick shots, with less noise and more detail in shadows and highlights.</string>
+    <string name="improve_later">Improve when I say</string>
+    <string name="improve_later_text">The same, but the shots wait. For taking many photos in a row. Each one takes about 200 MB until then.</string>
+    <string name="improve_off_short">No</string>
+    <string name="improve_now_short">Now</string>
+    <string name="improve_later_short">Later</string>
+    <string name="improve_list">Photos to improve</string>
+    <string name="improve_list_text">Start, pause, compare and choose which one to keep. It learns from your choices.</string>
+    <string name="improve_all">Improve all (%1$d)</string>
+    <string name="improve_one">Improve</string>
+    <string name="improve_no">Do not improve</string>
+    <string name="improve_none">Nothing here yet. Choose ✨ in Photo mode and take some.</string>
+    <string name="improve_count">%1$d of %2$d</string>
+    <string name="improving">Improving photos</string>
+    <string name="wait_shooting">Waiting while you use the camera</string>
+    <string name="wait_heat">Waiting for the phone to cool down</string>
+    <string name="wait_battery">Waiting: low battery</string>
+    <string name="state_done">Improved</string>
+    <string name="state_working">Improving…</string>
+    <string name="state_failed">Could not be improved</string>
+    <string name="state_queued">In the queue</string>
+    <string name="state_waiting">Waiting for you</string>
+    <string name="compare">Compare</string>
+    <string name="compare_better">Improved. Hold to see the first one.</string>
+    <string name="compare_first">First one</string>
+    <string name="error_later">The photo was saved, but it cannot be improved</string>
+    <string name="error_room">Not enough space to improve it later: normal photo</string>
+    <plurals name="improve_waiting">
+        <item quantity="one">%d photo to improve</item>
+        <item quantity="other">%d photos to improve</item>
+    </plurals>
+    <string name="state_kept">The camera\'s was already better: it stays</string>
+    <string name="remove">Remove from the list</string>
+    <string name="keep_first">Keep the original</string>
+    <string name="keep_better">Keep the improved one</string>
+    <string name="state_chose_first">You kept the camera\'s</string>
+    <string name="state_chose_better">You kept the improved one</string>
+    <string name="forget">Forget what it learnt</string>
+    <plurals name="learnt"><item quantity="one">Learnt from %d choice of yours, on this phone only</item><item quantity="other">Learnt from %d choices of yours, on this phone only</item></plurals>
 </resources>

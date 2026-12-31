@@ -14,6 +14,18 @@ object Native {
         System.loadLibrary("ctwocamera_jni")
     }
 
+    /** Straightens what the lens bends, by the terms of [Lens.warp]. */
+    @JvmStatic external fun unwarp(bmp: Bitmap, terms: FloatArray)
+
+    /** Detail and grain of [now] against [before], and the share of blown light it got back. Null if the sizes differ. */
+    @JvmStatic external fun compare(now: Bitmap, before: Bitmap): FloatArray?
+
+    /** Gives [bmp] the colours of [reference], a small version of the same picture. */
+    @JvmStatic external fun matchColor(bmp: Bitmap, reference: Bitmap)
+
+    /** The most cores the engine takes, or 0 for all. */
+    @JvmStatic external fun threads(most: Int)
+
     @JvmStatic external fun burstCreate(w: Int, h: Int): Long
     @JvmStatic external fun burstAdd(handle: Long, raw: ByteBuffer, rowStride: Int): Boolean
 

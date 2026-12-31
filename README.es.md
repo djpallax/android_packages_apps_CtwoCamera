@@ -7,7 +7,7 @@ Usa Camera2 directamente, sin bibliotecas de cámara intermedias.
 ## Modos
 | Modo | Qué hace | Cámara que abre |
 |---|---|---|
-| Foto | JPEG de la cámara, o **Multicuadro**: 8 RAW subexpuestos, fusionados y revelados por nuestro motor | lógica (zoom continuo); física en Multicuadro |
+| Foto | JPEG de la cámara, o **mejorada**: 8 tomas RAW unidas por nuestro motor, en el momento o cuando vos digas. [Cómo funciona](docs/mejora.es.md) | lógica (zoom continuo); física al mejorar |
 | Noche | 12 RAW a mano o 16 apoyado, con tiempos largos; guarda también el DNG fusionado | física |
 | Retrato | desenfoque en vivo de la cámara | física |
 | Pro | ISO, tiempo, foco, temperatura de color, EV, RAW + JPEG, horquillado de 3 o 5 | física |

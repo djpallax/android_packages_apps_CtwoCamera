@@ -65,6 +65,9 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
     private lateinit var preview: Preview
     private lateinit var engine: Engine
     private lateinit var storage: Storage
+    private val later by lazy { Later(this) }
+    /** Other apps want their picture finished, not one that will change. */
+    private val improve get() = if (only == null) settings.improve else 0
     private lateinit var sensors: SensorManager
     private val sound = MediaActionSound()
 
@@ -155,10 +158,18 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
         locate()
         restart()
         frame.post(ticker)
+        ImproveService.watchers.add(moved)
+        countWaiting()
+        if (only == null) decoder.execute {
+            later.tidy()
+            // What was cut by the end of the app or of the battery.
+            if (later.jobs().any { it.go && !it.done && !it.failed }) runOnUiThread { if (started) ImproveService.run(this) }
+        }
     }
 
     override fun onPause() {
         started = false
+        ImproveService.watchers.remove(moved)
         counting = 0
         cancelJoin()
         frame.removeCallbacks(ticker)
@@ -177,7 +188,7 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
     }
 
     override fun onRequestPermissionsResult(code: Int, names: Array<String>, granted: IntArray) {
-        if (code == 1) restart() else locate()
+        when (code) { 1 -> restart(); 2 -> locate() }
     }
 
     private val where = LocationListener { engine.location = it }
@@ -204,7 +215,7 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
         val physical = all.filter { !it.logical && it.focal > 0 }
         val logical = all.firstOrNull { it.logical && it.zoom.lower < 1f } ?: all.firstOrNull { it.logical }
         val smooth = logical != null && when (mode) {
-            Mode.PHOTO -> !settings.ownEngine
+            Mode.PHOTO -> improve == 0
             Mode.LAPSE -> true
             Mode.VIDEO -> settings.fps(mode).let { f ->
                 f == 0 || logical.sustains(logical.videoSize(settings), ratesAt(logical.videoSize(settings)).lastOrNull { it <= f } ?: 30)
@@ -256,6 +267,7 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
         // What was fixed at another rate may be impossible at this one.
         settings.iso = settings.iso?.coerceAtMost(engine.highestIso(l, mode))
         settings.exposure = settings.exposure?.coerceAtMost(engine.longest(l, mode))
+        engine.improve = improve
         engine.start(mode, l)
         frame.removeCallbacks(unfocus)
         overlay.focus = null
@@ -421,7 +433,7 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
             contentDescription = getString(R.string.shutter)
             setOnClickListener { press() }
             setOnLongClickListener {
-                if (mode == Mode.PHOTO && !settings.ownEngine) { engine.startBurst(); true } else false
+                if (mode == Mode.PHOTO) { engine.startBurst(); true } else false
             }
             setOnTouchListener { _, e ->
                 if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) engine.endBurst()
@@ -575,17 +587,18 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
         watch()
 
         top.removeAllViews()
+        // Also while recording: a light is wanted when it gets dark, not before.
+        if (engine.lens?.flash == true && mode != Mode.NIGHT && !joining) {
+            val names = if (mode.video) listOf(R.string.flash_off, R.string.flash_torch)
+            else listOf(R.string.flash_off, R.string.flash_auto, R.string.flash_on, R.string.flash_torch)
+            val at = if (mode.video) (if (settings.flash >= 2) 1 else 0) else settings.flash
+            top.addView(chip("⚡ " + getString(names[at]), at > 0) {
+                settings.flash = if (mode.video) (if (at == 0) 3 else 0) else (at + 1) % 4
+                engine.update()
+                refresh()
+            })
+        }
         if (!busy) {
-            if (engine.lens?.flash == true && mode != Mode.NIGHT) {
-                val names = if (mode.video) listOf(R.string.flash_off, R.string.flash_torch)
-                else listOf(R.string.flash_off, R.string.flash_auto, R.string.flash_on, R.string.flash_torch)
-                val at = if (mode.video) (if (settings.flash >= 2) 1 else 0) else settings.flash
-                top.addView(chip("⚡ " + getString(names[at]), at > 0) {
-                    settings.flash = if (mode.video) (if (at == 0) 3 else 0) else (at + 1) % 4
-                    engine.update()
-                    refresh()
-                })
-            }
             if (!mode.video) top.addView(chip(if (settings.timer == 0) "⏱" else "⏱ ${settings.timer}", settings.timer > 0) {
                 settings.timer = when (settings.timer) { 0 -> 3; 3 -> 10; else -> 0 }
                 refresh()
@@ -602,10 +615,18 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
                     }
                 })
             }
-            if (mode == Mode.PHOTO) top.addView(chip(getString(R.string.own_engine), settings.ownEngine) {
-                settings.ownEngine = !settings.ownEngine
-                restart()
-            })
+            if (mode == Mode.PHOTO && only == null) {
+                val names = listOf(R.string.improve_off_short, R.string.improve_now_short, R.string.improve_later_short)
+                top.addView(chip("✨ " + getString(names[improve]), improve != 0) {
+                    settings.improve = (improve + 1) % 3
+                    toast(getString(listOf(R.string.improve_off, R.string.improve_now, R.string.improve_later)[improve]))
+                    // Only to show the progress: it works without it.
+                    if (improve != 0 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 3)
+                    }
+                    restart()
+                })
+            }
             if (mode == Mode.PRO) {
                 top.addView(chip("RAW", settings.saveRaw) { settings.saveRaw = !settings.saveRaw; restart() })
                 top.addView(chip("BKT ${settings.bracket}", settings.bracket > 1) {
@@ -621,7 +642,7 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
                 engine.update()
                 refresh()
             })
-            top.addView(chip("⚙") { showSettings() })
+            top.addView(chip("⚙") { showSettings() }.apply { contentDescription = getString(R.string.settings) })
         } else if (recording && settings.telemetry) {
             top.addView(chip(getString(R.string.mark)) {
                 engine.mark()
@@ -635,6 +656,11 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
         rateRow.removeAllViews()
         panel.visibility = if (!busy && shaping) View.VISIBLE else View.GONE
         if (!busy && shaping) shapes()
+        if (!busy && mode == Mode.PHOTO && only == null && waiting > 0) {
+            extraRow.addView(chip(resources.getQuantityString(R.plurals.improve_waiting, waiting, waiting), true) {
+                startActivity(Intent(this, ImproveActivity::class.java))
+            })
+        }
         if (!busy) when (mode) {
             in LOOKS -> for (l in Look.entries) extraRow.addView(chip(getString(l.title), settings.look == l.ordinal) {
                 settings.look = l.ordinal
@@ -766,7 +792,7 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
             Mode.PHOTO, Mode.PRO, Mode.NIGHT -> {
                 for ((k, name) in ratios) option(name, settings.ratio == k) { settings.ratio = k }
                 // Our own engine develops the whole sensor.
-                if (mode == Mode.NIGHT || (mode == Mode.PHOTO && settings.ownEngine)) return
+                if (mode == Mode.NIGHT || (mode == Mode.PHOTO && improve != 0)) return
                 row = sizeRow
                 for (i in 0..2) {
                     val s = l.photoSize(engineAspect(), settings.photoLimit(i))
@@ -1094,6 +1120,25 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
     }
 
     override fun onBusy(jobs: Int) = runOnUiThread { thumb.alpha = if (jobs > 0) 0.5f else 1f }
+
+    override fun onLater() = runOnUiThread {
+        if (improve == 1 && started) ImproveService.run(this)
+        countWaiting()
+    }
+
+    /** Photos not improved yet. */
+    private var waiting = 0
+    private val moved = { countWaiting() }
+
+    private fun countWaiting() {
+        if (decoder.isShutdown) return
+        runCatching {
+            decoder.execute {
+                val n = later.waiting().size
+                runOnUiThread { if (n != waiting) { waiting = n; refresh() } }
+            }
+        }
+    }
 
     override fun onMessage(text: Int, detail: String?) = runOnUiThread {
         Log.w(TAG, "message: ${resources.getResourceEntryName(text)} $detail")

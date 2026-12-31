@@ -5,7 +5,7 @@ Camera app for the Motorola Edge 50 Ultra (`ctwo`) on LineageOS 24. It talks to 
 ## Modes
 | Mode | What it does |
 |---|---|
-| Photo | JPEG from the camera, or **multi-frame**: 8 underexposed RAW frames merged and developed by our own engine |
+| Photo | JPEG from the camera, or **improved**: 8 RAW frames merged by our own engine, right away or when you say. [How it works](docs/improvement.md) |
 | Night | 12 handheld or 16 steady RAW frames with long exposures, plus the merged DNG |
 | Portrait | Live background blur |
 | Pro | ISO, shutter, focus, color temperature, EV, RAW + JPEG, bracketing |

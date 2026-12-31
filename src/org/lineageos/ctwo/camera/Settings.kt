@@ -58,14 +58,14 @@ class Settings(context: Context) {
     var zebra by flag("zebra", false)
     var falseColor by flag("falseColor", false)
     var saveRaw by flag("saveRaw", true)
-    /** Develop photos with our own multi-frame engine instead of the camera's. */
-    var ownEngine by flag("ownEngine", false)
     var telemetry by flag("diagnostics", false)
     var hlg by flag("hlg", false)
     var flat by flag("flat", false)
     var hevc by flag("hevc", true)
     var mirror by flag("mirror", false)
 
+    /** Improve photos with our own multi-frame engine: 0 never, 1 right away, 2 when the user says. */
+    var improve by number("improve", 0)
     var timer by number("timer", 0)
     var flash by number("flash", 0)          // 0 off, 1 auto, 2 on, 3 torch
     var torch by number("torch", 3)

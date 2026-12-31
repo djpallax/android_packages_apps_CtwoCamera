@@ -63,6 +63,28 @@ std::vector<float> floats(JNIEnv* env, jfloatArray a) {
 
 // ----------------------------------------------------------------------- burst
 
+JNI(void, unwarp)(JNIEnv* env, jclass, jobject bitmap, jfloatArray terms) {
+    Pixels p(env, bitmap);
+    if (p) unwarp(p.px(), p.w(), p.h(), p.stride(), floats(env, terms));
+}
+
+JNI(jfloatArray, compare)(JNIEnv* env, jclass, jobject now, jobject before) {
+    Pixels a(env, now), b(env, before);
+    if (!a || !b || a.w() != b.w() || a.h() != b.h()) return nullptr;
+    Gain g = compare(a.px(), a.stride(), b.px(), b.stride(), a.w(), a.h());
+    jfloat v[3] = {g.detail, g.grain, g.recovered};
+    jfloatArray out = env->NewFloatArray(3);
+    if (out) env->SetFloatArrayRegion(out, 0, 3, v);
+    return out;
+}
+
+JNI(void, matchColor)(JNIEnv* env, jclass, jobject bitmap, jobject reference) {
+    Pixels p(env, bitmap), r(env, reference);
+    if (p && r) matchColor(p.px(), p.w(), p.h(), p.stride(), r.px(), r.w(), r.h(), r.stride());
+}
+
+JNI(void, threads)(JNIEnv*, jclass, jint most) { setThreads(most); }
+
 JNI(jlong, burstCreate)(JNIEnv*, jclass, jint w, jint h) {
     return reinterpret_cast<jlong>(new Burst{w, h, {}, {}, {}});
 }
@@ -111,6 +133,10 @@ JNI(jintArray, burstDevelop)(JNIEnv* env, jclass, jlong handle, jfloatArray jpar
     b->merged = merge(b->frames, b->w, b->h, p, &b->stats);
     b->frames.clear();
     b->frames.shrink_to_fit();
+    if (n > 1) {
+        p.noiseS = b->stats.noiseS;
+        p.noiseO = b->stats.noiseO;
+    }
     auto t1 = clock::now();
     develop(b->merged, b->w, b->h, p, s, 1 + (n - 1) * b->stats.usedPct / 100.f, out.px(), out.stride());
     auto t2 = clock::now();

@@ -10,6 +10,9 @@
 
 namespace engine {
 
+/** The most cores to use, or 0 for all. */
+void setThreads(int most);
+
 /** Runs fn(begin, end) over [0, n) on the available cores. */
 void parallel(int n, const std::function<void(int, int)>& fn);
 
@@ -32,6 +35,7 @@ struct Shading {
 };
 
 struct MergeStats {
+    float noiseS = 0, noiseO = 0;  // as measured, at least what the sensor declares
     int reference = 0;
     int usedPct = 0;
 };
@@ -46,6 +50,26 @@ std::vector<float> merge(const std::vector<std::vector<uint16_t>>& frames, int w
 /** Develops a Bayer plane to RGBA (R in the low byte). neff: averaged frames. */
 void develop(const std::vector<float>& raw, int w, int h, const RawParams& p, const Shading& s,
              float neff, uint32_t* out, int strideOut);
+
+/**
+ * Straightens what the lens bends. c: how far to look, as a share of the distance to the centre, in
+ * powers 4, 6, 8... of that distance (1 is the corner).
+ */
+void unwarp(uint32_t* px, int w, int h, int stride, const std::vector<float>& c);
+
+/** What a picture gained over another of the same scene and size. */
+struct Gain {
+    float detail;     // of the areas with some texture, 1 is the same
+    float grain;      // of the flattest areas, 1 is the same
+    float recovered;  // share of the picture that was blown and no longer is
+};
+Gain compare(const uint32_t* now, int stride, const uint32_t* before, int strideBefore, int w, int h);
+
+/**
+ * Gives the picture the colours of ref, a small version of the same scene. The colour and, partly, the brightness
+ * change by one smooth rule for the whole picture: things that moved in between do not matter.
+ */
+void matchColor(uint32_t* px, int w, int h, int stride, const uint32_t* ref, int rw, int rh, int rstride);
 
 /** Sweep panorama, fed with upright RGBA frames. */
 class Panorama {

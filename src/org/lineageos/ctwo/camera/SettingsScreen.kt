@@ -69,7 +69,14 @@ class SettingsScreen(private val a: Activity, private val s: Settings, private v
         page.removeAllViews()
 
         group(R.string.group_photo)
-        flag(R.string.own_engine, R.string.own_engine_text, s.ownEngine) { s.ownEngine = it }
+        choice(R.string.improve, listOf(
+            Option(a.getString(R.string.improve_off), R.string.improve_off_text),
+            Option(a.getString(R.string.improve_now), R.string.improve_now_text),
+            Option(a.getString(R.string.improve_later), R.string.improve_later_text),
+        ), s.improve) { s.improve = it }
+        line(a.getString(R.string.improve_list), a.getString(R.string.improve_list_text), label("›", 22f, GREY)) {
+            a.startActivity(android.content.Intent(a, ImproveActivity::class.java))
+        }
         flag(R.string.set_raw, R.string.set_raw_text, s.saveRaw) { s.saveRaw = it }
         flag(R.string.set_mirror, R.string.set_mirror_text, s.mirror) { s.mirror = it }
         flag(R.string.set_qr, R.string.set_qr_text, s.qr) { s.qr = it }

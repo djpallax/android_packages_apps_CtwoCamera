@@ -60,6 +60,14 @@ class Lens(val id: String, val chars: CameraCharacteristics) {
             return Math.round(focal * 43.27f / Math.hypot(s.width.toDouble(), s.height.toDouble()).toFloat())
         }
 
+    /**
+     * How the lens bends the RAW frames, for [Native.unwarp], or null when it hardly does. The camera
+     * reports none: this was fitted to its own photos, which do come out straight.
+     */
+    val warp: FloatArray? =
+        if (!front && rawSize() == Size(3840, 2880)) floatArrayOf(-0.200944f, 1.042652f, -1.731601f, 0.954367f, -0.104167f)
+        else null
+
     /** Largest size the background blur supports, or null. */
     val bokeh: Size? = chars.get(CameraCharacteristics.CONTROL_AVAILABLE_EXTENDED_SCENE_MODE_CAPABILITIES)
         ?.firstOrNull { it.mode == CameraCharacteristics.CONTROL_EXTENDED_SCENE_MODE_BOKEH_CONTINUOUS }
