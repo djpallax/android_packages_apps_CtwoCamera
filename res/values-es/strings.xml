@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="app_name">Cámara Ctwo</string>
+    <string name="mode_pro">Pro</string>
+    <string name="mode_night">Noche</string>
+    <string name="mode_portrait">Retrato</string>
+    <string name="mode_photo">Foto</string>
+    <string name="mode_video">Video</string>
+    <string name="mode_pro_video">Video Pro</string>
+    <string name="mode_slow">Cámara lenta</string>
+    <string name="mode_lapse">Cámara rápida</string>
+    <string name="mode_panorama">Panorámica</string>
+    <string name="mode_long">Estelas</string>
+    <string name="mode_document">Documento</string>
+    <string name="look_none">Original</string>
+    <string name="look_vivid">Vívido</string>
+    <string name="look_food">Comida</string>
+    <string name="look_warm">Cálido</string>
+    <string name="look_cool">Frío</string>
+    <string name="look_film">Película</string>
+    <string name="look_mono">Blanco y negro</string>
+    <string name="flash_off">No</string>
+    <string name="flash_auto">Auto</string>
+    <string name="flash_on">Sí</string>
+    <string name="flash_torch">Linterna</string>
+    <string name="own_engine">Multicuadro</string>
+    <string name="flat">Plano</string>
+    <string name="mark">Acá se vio mal</string>
+    <string name="marked">Momento marcado</string>
+    <string name="long_lighten">Estelas</string>
+    <string name="long_average">Suavizar</string>
+    <string name="pano_slow">Volvé un poco y mové más despacio</string>
+    <string name="pano_width">Ancho: %1$d px</string>
+    <string name="night_tripod">Apoyado: exposición larga</string>
+    <string name="night_hand">Mantenelo quieto, o apoyalo</string>
+    <string name="gallery">Última foto</string>
+    <string name="shutter">Disparador</string>
+    <string name="pause">Pausar</string>
+    <string name="resume">Seguir</string>
+    <string name="switch_camera">Cambiar de cámara</string>
+    <string name="no_gallery">No hay una app para mostrarla</string>
+    <string name="copied">Copiado</string>
+    <string name="page_not_found">No encontré la hoja; se guardó entera</string>
+    <string name="nothing_to_save">No hay nada para guardar</string>
+    <string name="wait_burst">Todavía no terminó la foto anterior</string>
+    <string name="error_open">La cámara no abrió</string>
+    <string name="error_session">La cámara no aceptó este modo</string>
+    <string name="error_capture">Falló la foto</string>
+    <string name="error_save">No se pudo guardar</string>
+    <string name="error_record">Falló la grabación</string>
+    <string name="error_unsupported">Esta cámara no puede hacerlo</string>
+    <string name="settings">Ajustes</string>
+    <string name="set_grid">Cuadrícula</string>
+    <string name="set_level">Nivel</string>
+    <string name="set_sound">Sonido del disparador</string>
+    <string name="set_qr">Leer códigos</string>
+    <string name="set_mirror">Guardar selfies espejadas</string>
+    <string name="set_location">Guardar la ubicación en las fotos</string>
+    <string name="set_raw">Guardar RAW en Pro y Noche</string>
+    <string name="set_histogram">Histograma (Pro)</string>
+    <string name="set_peaking">Resaltar lo enfocado con foco manual</string>
+    <string name="set_zebra">Rayas en zonas quemadas (Pro)</string>
+    <string name="set_false_color">Falso color (Pro)</string>
+    <string name="set_hevc">Video en HEVC</string>
+    <string name="set_telemetry">Grabar un registro de diagnóstico con cada video</string>
+    <string name="set_stabilization">Estabilización de video</string>
+    <string name="stab_ois">Solo lente</string>
+    <string name="stab_video">Video</string>
+    <string name="stab_preview">Video y vista previa</string>
+    <string name="set_microphone">Micrófono</string>
+    <string name="mic_camera">Cámara</string>
+    <string name="mic_raw">Sin procesar</string>
+    <string name="mic_voice">Voz</string>
+    <string name="set_torch">Brillo de la linterna</string>
+    <string name="use">Usar esta</string>
+    <string name="retry">Repetir</string>
+    <string name="ratio_full">Completa</string>
+    <string name="format">Formato: %1$s</string>
+</resources>

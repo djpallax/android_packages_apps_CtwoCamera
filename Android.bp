@@ -1,0 +1,47 @@
+// SPDX-FileCopyrightText: The LineageOS Project
+// SPDX-License-Identifier: Apache-2.0
+
+android_app {
+    name: "CtwoCamera",
+    srcs: ["src/**/*.kt"],
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+    sdk_version: "current",
+    product_specific: true,
+    static_libs: ["CtwoCamera_zxing_core"],
+    jni_libs: ["libctwocamera_jni"],
+    use_embedded_native_libs: true,
+    optimize: {
+        enabled: false,
+    },
+}
+
+cc_library_shared {
+    name: "libctwocamera_jni",
+    srcs: [
+        "jni/bridge.cpp",
+        "jni/image.cpp",
+        "jni/raw.cpp",
+    ],
+    sdk_version: "current",
+    stl: "c++_static",
+    shared_libs: [
+        "libjnigraphics",
+        "liblog",
+    ],
+    header_libs: ["jni_headers"],
+    cflags: [
+        "-O3",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+    product_specific: true,
+}
+
+java_import {
+    name: "CtwoCamera_zxing_core",
+    jars: ["libs/core-3.5.3.jar"],
+    sdk_version: "current",
+    product_specific: true,
+}

@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="app_name">Ctwo Camera</string>
+    <string name="mode_pro">Pro</string>
+    <string name="mode_night">Night</string>
+    <string name="mode_portrait">Portrait</string>
+    <string name="mode_photo">Photo</string>
+    <string name="mode_video">Video</string>
+    <string name="mode_pro_video">Pro video</string>
+    <string name="mode_slow">Slow motion</string>
+    <string name="mode_lapse">Time lapse</string>
+    <string name="mode_panorama">Panorama</string>
+    <string name="mode_long">Light trails</string>
+    <string name="mode_document">Document</string>
+    <string name="look_none">Original</string>
+    <string name="look_vivid">Vivid</string>
+    <string name="look_food">Food</string>
+    <string name="look_warm">Warm</string>
+    <string name="look_cool">Cool</string>
+    <string name="look_film">Film</string>
+    <string name="look_mono">Mono</string>
+    <string name="flash_off">Off</string>
+    <string name="flash_auto">Auto</string>
+    <string name="flash_on">On</string>
+    <string name="flash_torch">Torch</string>
+    <string name="own_engine">Multi-frame</string>
+    <string name="flat">Flat</string>
+    <string name="mark">This looked wrong</string>
+    <string name="marked">Moment marked</string>
+    <string name="long_lighten">Trails</string>
+    <string name="long_average">Smooth</string>
+    <string name="pano_slow">Go back a little and move slower</string>
+    <string name="pano_width">Width: %1$d px</string>
+    <string name="night_tripod">On a tripod: long exposure</string>
+    <string name="night_hand">Hold still, or rest the phone</string>
+    <string name="gallery">Last picture</string>
+    <string name="shutter">Shutter</string>
+    <string name="pause">Pause</string>
+    <string name="resume">Resume</string>
+    <string name="switch_camera">Switch camera</string>
+    <string name="no_gallery">No app can show it</string>
+    <string name="copied">Copied</string>
+    <string name="page_not_found">No page found; saved whole</string>
+    <string name="nothing_to_save">Nothing to save</string>
+    <string name="wait_burst">The last picture is not finished</string>
+    <string name="error_open">The camera did not open</string>
+    <string name="error_session">The camera did not accept this mode</string>
+    <string name="error_capture">The picture failed</string>
+    <string name="error_save">Could not save</string>
+    <string name="error_record">Recording failed</string>
+    <string name="error_unsupported">This camera cannot do that</string>
+    <string name="settings">Settings</string>
+    <string name="set_grid">Grid</string>
+    <string name="set_level">Level</string>
+    <string name="set_sound">Shutter sound</string>
+    <string name="set_qr">Read codes</string>
+    <string name="set_mirror">Save selfies mirrored</string>
+    <string name="set_location">Save location in pictures</string>
+    <string name="set_raw">Save RAW in Pro and Night</string>
+    <string name="set_histogram">Histogram (Pro)</string>
+    <string name="set_peaking">Focus peaking with manual focus</string>
+    <string name="set_zebra">Zebra on blown highlights (Pro)</string>
+    <string name="set_false_color">False colour (Pro)</string>
+    <string name="set_hevc">HEVC video</string>
+    <string name="set_telemetry">Record a diagnostic log with each video</string>
+    <string name="set_stabilization">Video stabilization</string>
+    <string name="stab_ois">Lens only</string>
+    <string name="stab_video">Video</string>
+    <string name="stab_preview">Video and preview</string>
+    <string name="set_microphone">Microphone</string>
+    <string name="mic_camera">Camera</string>
+    <string name="mic_raw">Unprocessed</string>
+    <string name="mic_voice">Voice</string>
+    <string name="set_torch">Torch brightness</string>
+    <string name="use">Use this one</string>
+    <string name="retry">Retry</string>
+    <string name="ratio_full">Full</string>
+    <string name="format">Format: %1$s</string>
+</resources>
