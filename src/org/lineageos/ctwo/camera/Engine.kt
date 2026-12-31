@@ -225,14 +225,14 @@ class Engine(
     }
 
     /** What the current mode records, or null. */
-    private fun videoSpec(l: Lens): Recorder.Spec? = when (mode) {
+    private fun videoSpec(l: Lens, mode: Mode = this.mode): Recorder.Spec? = when (mode) {
         Mode.SLOW -> {
             val s = settings.slowSize
             l.highSpeed(s).lastOrNull { it <= settings.slowFps }?.let { Recorder.Spec(s, it, highSpeed = true, slow = true) }
         }
-        Mode.LAPSE -> Recorder.Spec(settings.videoSize, 30, lapse = settings.lapse)
+        Mode.LAPSE -> Recorder.Spec(l.videoSize(settings), 30, lapse = settings.lapse)
         Mode.VIDEO, Mode.PRO_VIDEO -> {
-            val s = settings.videoSize
+            val s = l.videoSize(settings)
             val top = if (mode == Mode.VIDEO) 60 else settings.videoFps
             val rate = l.rates(s).lastOrNull { it <= minOf(top, settings.videoFps) } ?: 30
             Recorder.Spec(s, rate, highSpeed = rate > 60, hlg = settings.hlg && l.tenBit && rate <= 60)
@@ -423,8 +423,12 @@ class Engine(
         b.set(CaptureRequest.LENS_FOCUS_DISTANCE, distance.coerceIn(0f, l.minFocus))
     }
 
-    /** A frame of a video cannot take longer than its share of the second. */
-    fun longest(l: Lens) = videoSpec(l)?.let { min(l.exposure.upper, 1_000_000_000L / it.fps) } ?: l.exposure.upper
+    /**
+     * The longest exposure that keeps the frame rate of a mode. It has to leave the sensor some time
+     * between frames: the automatic exposure of the camera never goes over this either.
+     */
+    fun longest(l: Lens, mode: Mode = this.mode) =
+        videoSpec(l, mode)?.let { min(l.exposure.upper, 1_000_000_000L / it.fps - BLANKING) } ?: l.exposure.upper
 
     private fun exposureOnCam(b: CaptureRequest.Builder, l: Lens, iso: Int, exp: Long, minFrame: Long) {
         b.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
@@ -1148,6 +1152,7 @@ class Engine(
     }
 
     companion object {
+        private const val BLANKING = 600_000L
         private const val TAG = "CtwoCamera"
         private const val HDR = 2.83f  // 1.5 stops
 

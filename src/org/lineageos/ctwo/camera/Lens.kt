@@ -10,6 +10,8 @@ import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.params.DynamicRangeProfiles
+import android.media.MediaCodecList
+import android.media.MediaFormat
 import android.media.MediaRecorder
 import android.util.Log
 import android.util.Range
@@ -98,9 +100,26 @@ class Lens(val id: String, val chars: CameraCharacteristics) {
         else map.getHighSpeedVideoFpsRangesFor(size).filter { it.lower == it.upper }.map { it.upper }.sorted()
 
     /** Every rate that can be recorded at a size, slowest first. */
-    fun rates(size: Size): List<Int> = listOf(30, 60).filter { sustains(size, it) } + highSpeed(size)
+    fun rates(size: Size): List<Int> = listOf(24, 30, 60).filter { sustains(size, it) } + highSpeed(size)
+
+    private val videoSizes by lazy { map.getOutputSizes(MediaRecorder::class.java)?.toSet() ?: emptySet() }
+
+    /** The camera offers larger videos than the encoder takes. */
+    fun records(size: Size) = size in videoSizes && encoder?.isSizeSupported(size.width, size.height) != false
+
+    /** The chosen video height, or the next one down that this camera has. */
+    fun videoHeight(s: Settings): Int =
+        Settings.HEIGHTS.firstOrNull { it <= s.videoHeight && records(s.videoSize(it)) } ?: 720
+
+    fun videoSize(s: Settings) = s.videoSize(videoHeight(s))
 
     companion object {
+        private val encoder by lazy {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+                .firstOrNull { it.isEncoder && it.isHardwareAccelerated && MediaFormat.MIMETYPE_VIDEO_HEVC in it.supportedTypes }
+                ?.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_HEVC)?.videoCapabilities
+        }
+
         private fun near(s: Size, a: Float) = Math.abs(s.width.toFloat() / s.height - a) < 0.02f
 
         /**

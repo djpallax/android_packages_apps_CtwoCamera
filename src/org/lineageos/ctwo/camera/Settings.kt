@@ -72,7 +72,7 @@ class Settings(context: Context) {
     var ratio by number("ratio", 0)          // 0 4:3, 1 16:9, 2 1:1, 3 20:9
     var photoSize by number("photoSize", 0)  // 0 largest, 1 medium, 2 small
     var videoHeight by number("videoHeight", 2160)
-    var videoRatio by number("videoRatio", 1) // as ratio, without 4:3
+    var videoRatio by number("videoRatio", 1) // as ratio
     var videoFps by number("videoFps", 30)
     var slowHeight by number("slowHeight", 1080)
     var slowFps by number("slowFps", 240)
@@ -103,21 +103,32 @@ class Settings(context: Context) {
     fun aspect(mode: Mode) = when (mode) {
         // Square pictures are cut from the 4:3 stream.
         Mode.PHOTO, Mode.PRO, Mode.NIGHT -> when (ratio) { 1 -> 16f / 9; 3 -> 20f / 9; else -> 4f / 3 }
-        Mode.VIDEO, Mode.PRO_VIDEO, Mode.LAPSE -> videoSize.let { it.width.toFloat() / it.height }
+        Mode.VIDEO, Mode.PRO_VIDEO, Mode.LAPSE -> videoSize(1080).let { it.width.toFloat() / it.height }
         Mode.SLOW, Mode.PORTRAIT -> 16f / 9
         else -> 4f / 3
     }
 
     fun square(mode: Mode) = ratio == 2 && (mode == Mode.PHOTO || mode == Mode.PRO || mode == Mode.NIGHT)
 
-    val videoSize: Size
-        get() {
-            val w = videoHeight * 16 / 9
-            return when (videoRatio) { 2 -> Size(videoHeight, videoHeight); 3 -> Size(w, w * 9 / 20); else -> Size(w, videoHeight) }
+    /** The chosen shape at one of [HEIGHTS]. Not every camera has all of them, see [Lens.videoHeight]. */
+    fun videoSize(height: Int): Size {
+        val w = height * 16 / 9
+        return when (videoRatio) {
+            0 -> Size(w, w * 3 / 4)
+            2 -> Size(height, height)
+            // The camera rounds this one its own way.
+            3 -> Size(w, if (w == 4096) 1842 else (w * 9 / 20 + 1) / 2 * 2)
+            else -> Size(w, height)
         }
+    }
 
     val slowSize get() = Size(slowHeight * 16 / 9, slowHeight)
 
     /** Longest side of a photo, or null for all the camera has. */
     fun photoLimit(choice: Int = photoSize) = when (choice) { 1 -> Size(3264, 3264); 2 -> Size(1920, 1920); else -> null }
+
+    companion object {
+        /** Video sizes, by the height they have at 16:9. */
+        val HEIGHTS = intArrayOf(2304, 2160, 1836, 1080, 720, 540)
+    }
 }

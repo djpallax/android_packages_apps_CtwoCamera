@@ -9,7 +9,7 @@ Camera app for the Motorola Edge 50 Ultra (`ctwo`) on LineageOS 24. It talks to 
 | Night | 12 handheld or 16 steady RAW frames with long exposures, plus the merged DNG |
 | Portrait | Live background blur |
 | Pro | ISO, shutter, focus, color temperature, EV, RAW + JPEG, bracketing |
-| Video | Up to 4K60, HLG10, stabilization, pause |
+| Video | Up to 4K60, 24 to 60 fps, 4:3, 16:9, 20:9 or 1:1, HLG10, stabilization, pause |
 | Pro video | The same with manual controls and a flat profile, up to 240 fps at 1080p |
 | Slow motion | 1080p and 720p, at 120 and 240 fps (120 on the front camera) |
 | Time lapse | 5x to 300x |
@@ -41,6 +41,8 @@ python3 ../tools/test_informe.py
 - `SENSOR_INFO_LENS_SHADING_APPLIED` is true, but the RAW frames are not corrected. The engine applies the shading map. Other RAW developers will show dark corners in the DNG files.
 - High speed sessions need the preview and the recorder together from the start.
 - The camera does not expose the 50 and 64 MP modes.
+- The camera offers videos of up to 4624x3468, but the encoder stops at 8.8 MP per frame. The app only lists what both can do.
+- The sensor needs about 0.6 ms between frames, so the longest exposure is 1/280 at 240 fps and 1/129 at 120 fps.
 
 ## License
 Apache 2.0. `libs/core-3.5.3.jar` is [ZXing](https://github.com/zxing/zxing), copyright 2007 ZXing Authors, also Apache 2.0.

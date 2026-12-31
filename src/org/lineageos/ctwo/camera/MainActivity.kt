@@ -82,10 +82,11 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
     private lateinit var manualRow: LinearLayout
     private lateinit var slider: SeekBar
     private lateinit var extraRow: LinearLayout
-    /** What opens under the format button: shapes, and below them sizes and rates. */
+    /** What opens under the format button: shapes, sizes and rates. */
     private lateinit var panel: LinearLayout
     private lateinit var shapeRow: LinearLayout
     private lateinit var sizeRow: LinearLayout
+    private lateinit var rateRow: LinearLayout
     private lateinit var modeRow: LinearLayout
     private lateinit var shutter: View
     private lateinit var thumb: ImageView
@@ -209,7 +210,9 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
         val smooth = logical != null && when (mode) {
             Mode.PHOTO -> !settings.ownEngine
             Mode.VIDEO, Mode.LAPSE -> mode == Mode.LAPSE || logical.sustains(
-                settings.videoSize, minOf(settings.videoFps, 60))
+                logical.videoSize(settings), ratesAt(logical.videoSize(settings)).let { all ->
+                    all.lastOrNull { it <= settings.videoFps } ?: 30
+                })
             else -> false
         }
         if (smooth) return logical
@@ -235,6 +238,8 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
         val l = pickLens() ?: return onMessage(R.string.error_open)
         lens = l
         applyZoom(l)
+        // A shutter fixed at another rate may be too slow for this one.
+        settings.exposure = settings.exposure?.coerceAtMost(engine.longest(l, mode))
         engine.start(mode, l)
         frame.removeCallbacks(unfocus)
         overlay.focus = null
@@ -332,6 +337,7 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
             .apply { topMargin = dp(72) })
         shapeRow = row()
         sizeRow = row()
+        rateRow = row()
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
@@ -341,6 +347,7 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
             background = GradientDrawable().apply { cornerRadius = 20 * d; setColor(0xE620262E.toInt()) }
             addView(scroll(shapeRow))
             addView(scroll(sizeRow))
+            addView(scroll(rateRow))
         }
         frame.addView(panel, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
             .apply { topMargin = dp(4) })
@@ -593,6 +600,7 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
         extraRow.removeAllViews()
         shapeRow.removeAllViews()
         sizeRow.removeAllViews()
+        rateRow.removeAllViews()
         panel.visibility = if (!busy && shaping) View.VISIBLE else View.GONE
         if (!busy && shaping) shapes()
         if (!busy) when (mode) {
@@ -674,16 +682,24 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
 
     private val ratios get() = listOf(0 to "4:3", 1 to "16:9", 3 to getString(R.string.ratio_full), 2 to "1:1")
 
-    private fun heightName(h: Int) = if (h == 2160) "4K" else "${h}p"
+    private fun heightName(h: Int) = when {
+        h == 2160 -> "4K"
+        h > 1080 -> "%.1fK".format(h * 16 / 9 / 1000f)
+        else -> "${h}p"
+    }
+
+    private val videoHeight get() = lens?.videoHeight(settings) ?: settings.videoHeight
 
     /** What the lenses this mode can use are able to record at the chosen size. */
     private val rates: List<Int>
         get() = when (mode) {
             Mode.SLOW -> lens?.highSpeed(settings.slowSize)
-            Mode.PRO_VIDEO -> lens?.rates(settings.videoSize)
-            // The logical camera stops at 30, but asking for 60 opens a physical one.
-            else -> lenses.flatMap { it.rates(settings.videoSize) }.filter { it <= 60 }.distinct().sorted()
+            Mode.PRO_VIDEO -> lens?.let { it.rates(it.videoSize(settings)) }
+            else -> lens?.let { ratesAt(it.videoSize(settings)) }
         } ?: emptyList()
+
+    /** Plain video: the logical camera stops at 30, but asking for 60 opens a physical one. */
+    private fun ratesAt(size: Size) = lenses.flatMap { it.rates(size) }.filter { it <= 60 }.distinct().sorted()
 
     /** The rate it will really record at: the chosen one, or the next one down that exists. */
     private val rate: Int
@@ -695,7 +711,7 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
     /** What the current mode takes, for its button, or null when there is nothing to choose. */
     private fun shapeName(): String? = when (mode) {
         Mode.PHOTO, Mode.PRO, Mode.NIGHT -> ratios.first { it.first == settings.ratio }.second
-        Mode.VIDEO, Mode.PRO_VIDEO, Mode.LAPSE -> heightName(settings.videoHeight) + " " +
+        Mode.VIDEO, Mode.PRO_VIDEO, Mode.LAPSE -> heightName(videoHeight) + " " +
             ratios.first { it.first == settings.videoRatio }.second + if (mode == Mode.LAPSE) "" else " · $rate fps"
         Mode.SLOW -> heightName(settings.slowHeight) + " · $rate fps"
         else -> null
@@ -722,15 +738,21 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
                 }
             }
             Mode.VIDEO, Mode.PRO_VIDEO, Mode.LAPSE -> {
-                for (h in intArrayOf(2160, 1080, 720)) option(heightName(h), settings.videoHeight == h) { settings.videoHeight = h }
-                for ((k, name) in ratios.drop(1)) option(name, settings.videoRatio == k) { settings.videoRatio = k }
-                if (mode == Mode.LAPSE) return
+                for ((k, name) in ratios) option(name, settings.videoRatio == k) { settings.videoRatio = k }
                 row = sizeRow
+                // Plain video changes to a camera that has it.
+                val able = if (mode == Mode.VIDEO) lenses else listOf(l)
+                for (h in Settings.HEIGHTS.filter { able.any { c -> c.records(settings.videoSize(it)) } }) {
+                    option(heightName(h), videoHeight == h) { settings.videoHeight = h }
+                }
+                if (mode == Mode.LAPSE) return
+                row = rateRow
                 for (f in rates) option("$f fps", rate == f) { settings.videoFps = f }
             }
             Mode.SLOW -> {
-                for (h in intArrayOf(1080, 720)) option(heightName(h), settings.slowHeight == h) { settings.slowHeight = h }
                 row = sizeRow
+                for (h in intArrayOf(1080, 720)) option(heightName(h), settings.slowHeight == h) { settings.slowHeight = h }
+                row = rateRow
                 for (f in rates) option("$f fps", rate == f) { settings.slowFps = f }
             }
             else -> {}
