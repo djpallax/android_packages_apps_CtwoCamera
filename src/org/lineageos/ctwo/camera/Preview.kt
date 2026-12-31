@@ -50,6 +50,8 @@ class Preview(view: TextureView, private val onReady: () -> Unit) : TextureView.
     private var grabSize = Size(0, 0)
 
     @Volatile var look = Look.NONE.v
+    /** Brightness of what will be recorded, over what the camera sends now. */
+    @Volatile var light = 1f
     @Volatile var peaking = false
     @Volatile var zebra = false
     @Volatile var falseColor = false
@@ -182,6 +184,7 @@ class Preview(view: TextureView, private val onReady: () -> Unit) : TextureView.
         GLES30.glUniformMatrix4fv(u("st"), 1, false, matrix, 0)
         val l = if (plain) Look.NONE.v else look
         GLES30.glUniform1fv(u("look"), 6, l, 0)
+        GLES30.glUniform1f(u("light"), if (screen) light else 1f)
         GLES30.glUniform2f(u("texel"), 1f / w, 1f / h)
         GLES30.glUniform1i(u("peaking"), if (!plain && peaking) 1 else 0)
         GLES30.glUniform1i(u("zebra"), if (!plain && zebra) 1 else 0)
@@ -284,6 +287,7 @@ void main() {
 precision highp float;
 uniform samplerExternalOES tex;
 uniform float look[6];
+uniform float light;
 uniform vec2 texel;
 uniform int peaking;
 uniform int zebra;
@@ -293,7 +297,7 @@ in vec2 pos;
 out vec4 color;
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 void main() {
-    vec3 c = texture(tex, uv).rgb;
+    vec3 c = texture(tex, uv).rgb * light;
     float y = dot(c, LUMA);
     vec3 v = c * vec3(1.0 + 0.12 * look[2], 1.0, 1.0 - 0.12 * look[2]);
     float l = dot(v, LUMA);

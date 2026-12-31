@@ -59,6 +59,9 @@ class Recorder(
     @Volatile var active = false
         private set
     @Volatile var paused = false
+    var ready = false
+        private set
+    private var name = ""
         private set
     /** Still recording, but the camera should send no more frames. */
     var ending = false
@@ -111,14 +114,20 @@ class Recorder(
         setInputSurface(this@Recorder.surface)
     }
 
-    fun start(orientation: Int, where: Location?, handler: Handler) {
+    /** From here until [start] the encoder takes the frames of the camera and drops them. */
+    fun prepare(orientation: Int, where: Location?) {
         val name = "VID_${storage.stamp()}"
         val u = storage.create("$name.mp4", "video/mp4").also { uri = it }
         val fd = checkNotNull(context.contentResolver.openFileDescriptor(u, "rw")).also { file = it }
         val r = build(orientation, where).also { recorder = it }
         r.setOutputFile(fd.fileDescriptor)
         r.prepare()
-        r.start()
+        this.name = name
+        ready = true
+    }
+
+    fun start(handler: Handler) {
+        checkNotNull(recorder).start()
         active = true
         paused = false
         if (settings.telemetry) {
@@ -161,6 +170,7 @@ class Recorder(
     }
 
     private fun close() {
+        ready = false
         active = false
         ending = false
         paused = false
@@ -174,7 +184,7 @@ class Recorder(
     }
 
     fun release() {
-        if (active) stop() else close()
+        if (active) stop() else cancel()
         surface.release()
     }
 }

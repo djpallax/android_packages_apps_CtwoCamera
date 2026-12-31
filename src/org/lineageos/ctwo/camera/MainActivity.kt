@@ -238,7 +238,8 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
         val l = pickLens() ?: return onMessage(R.string.error_open)
         lens = l
         applyZoom(l)
-        // A shutter fixed at another rate may be too slow for this one.
+        // What was fixed at another rate may be impossible at this one.
+        settings.iso = settings.iso?.coerceAtMost(engine.highestIso(l, mode))
         settings.exposure = settings.exposure?.coerceAtMost(engine.longest(l, mode))
         engine.start(mode, l)
         frame.removeCallbacks(unfocus)
@@ -776,7 +777,7 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
         val l = engine.lens ?: return
         fun log(a: Double, b: Double) = exp(ln(a) + (ln(b) - ln(a)) * t!!)
         when (m) {
-            Manual.ISO -> settings.iso = t?.let { log(l.iso.lower.toDouble(), l.iso.upper.toDouble()).roundToInt() }
+            Manual.ISO -> settings.iso = t?.let { log(l.iso.lower.toDouble(), engine.highestIso(l).toDouble()).roundToInt() }
             Manual.SHUTTER -> settings.exposure = t?.let {
                 log(l.exposure.lower.toDouble().coerceAtLeast(20_000.0), engine.longest(l).toDouble()).toLong()
             }

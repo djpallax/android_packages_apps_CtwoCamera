@@ -46,6 +46,7 @@ import java.nio.ByteOrder
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -117,11 +118,19 @@ class Engine(
     private var held = false
 
     /**
-     * What was held when a high speed recording began. Its session starts the metering again,
-     * so a lock would freeze the wrong exposure: the values themselves are carried over.
+     * Values held for a high speed recording. Its session starts the metering again, so a lock would
+     * freeze the wrong exposure: the values themselves are carried over.
      */
-    private class Fixed(val light: Double, val exposure: Long, val ev: Int, val focus: Float)
+    private class Fixed(var light: Double, val exposure: Long, val ev: Int, val focus: Float)
     private var fixed: Fixed? = null
+
+    /** Mean brightness of the preview, while [meter] is on. */
+    @Volatile private var luma = 0f
+    private val meter = Preview.Grab(Size(48, 64), 0) { px, _ ->
+        var sum = 0
+        for (i in 0 until 48 * 64) sum += px.get(4 * i + 1).toInt() and 255
+        luma = sum / (48f * 64)
+    }
     private var distance = 0f
     private var lastFrame = 0L
     private var fps = 0f
@@ -224,6 +233,9 @@ class Engine(
         fps = 0f
     }
 
+    /** The high speed video that recording would start. Until then the preview runs in a normal session. */
+    private var upcoming: Recorder.Spec? = null
+
     /** What the current mode records, or null. */
     private fun videoSpec(l: Lens, mode: Mode = this.mode): Recorder.Spec? = when (mode) {
         Mode.SLOW -> {
@@ -246,6 +258,7 @@ class Engine(
         val wanted = videoSpec(l)
         if (mode == Mode.SLOW && wanted == null) return listener.onMessage(R.string.error_unsupported)
         val spec = wanted?.takeIf { !it.highSpeed || fast }
+        upcoming = wanted?.takeIf { spec == null }
         val size = if (wanted?.highSpeed == true) wanted.size else l.previewSize(previewAspect())
         val view = preview.surface(size) ?: return
         surface = view
@@ -333,13 +346,12 @@ class Engine(
             b.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, settings.ev.coerceIn(l.evRange.lower, l.evRange.upper))
             if (l.zoom.upper > 1f) b.set(CaptureRequest.CONTROL_ZOOM_RATIO, zoom.coerceIn(l.zoom.lower, l.zoom.upper))
             flashOnCam(b, l)
-            fixed?.let { f ->
-                val light = f.light * 2.0.pow(((settings.ev - f.ev) * l.evStep).toDouble())
-                val exp = min(f.exposure, longest(l))
-                exposureOnCam(b, l, (light / exp).toInt(), exp, 1_000_000_000L / video.fps)
-                focusOnCam(b, l, f.focus)
-            }
+            fixed?.let { fixedOnCam(b, l, it, video.fps) }
             if (manualMode()) manualOnCam(b, l, video.fps)
+            if (mode == Mode.PRO_VIDEO && settings.flat) {
+                b.set(CaptureRequest.TONEMAP_MODE, CaptureRequest.TONEMAP_MODE_CONTRAST_CURVE)
+                b.set(CaptureRequest.TONEMAP_CURVE, FLAT)
+            }
             return b
         }
         b.set(CaptureRequest.CONTROL_AF_MODE, when {
@@ -353,8 +365,8 @@ class Engine(
         }
         b.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, settings.ev.coerceIn(l.evRange.lower, l.evRange.upper))
         if (l.zoom.upper > 1f) b.set(CaptureRequest.CONTROL_ZOOM_RATIO, zoom.coerceIn(l.zoom.lower, l.zoom.upper))
-        val rate = video?.fps ?: 30
-        l.fpsRange(rate, fixed = video != null)?.let { b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
+        val rate = video?.fps ?: if (upcoming != null && l.fpsRange(60, true) != null) 60 else 30
+        l.fpsRange(rate, fixed = video != null || upcoming != null)?.let { b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
         if (l.ois) b.set(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON)
         if (video != null && video.lapse == 1 && settings.stabilization in l.stabilization) {
             b.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, settings.stabilization)
@@ -371,6 +383,7 @@ class Engine(
         if (locked || held) b.set(CaptureRequest.CONTROL_AE_LOCK, true)
         if (locked) b.set(CaptureRequest.CONTROL_AWB_LOCK, true)
         flashOnCam(b, l)
+        if (upcoming != null) fixed?.let { fixedOnCam(b, l, it, rate) }
         if (manualMode()) manualOnCam(b, l, rate)
         if (mode == Mode.PRO_VIDEO && settings.flat) {
             b.set(CaptureRequest.TONEMAP_MODE, CaptureRequest.TONEMAP_MODE_CONTRAST_CURVE)
@@ -418,6 +431,46 @@ class Engine(
         }
     }
 
+    private fun fixedOnCam(b: CaptureRequest.Builder, l: Lens, f: Fixed, rate: Int) {
+        val light = f.light * 2.0.pow(((settings.ev - f.ev) * l.evStep).toDouble())
+        val exp = min(f.exposure, longest(l))
+        exposureOnCam(b, l, (light / exp).toInt(), exp, 1_000_000_000L / rate)
+        focusOnCam(b, l, f.focus)
+    }
+
+    /**
+     * Fixed values lose the brightening of the shadows that comes with the automatic exposure. Before
+     * a high speed recording, looks for the values that bring the picture back to what was locked.
+     */
+    private fun matchOnCam() {
+        luma = 0f
+        preview.grab = meter
+        cam.postDelayed({
+            if (held && luma > 0) {
+                fixed = Fixed(iso.toDouble() * exposure, exposure, settings.ev, distance)
+                repeatOnCam()
+                matchOnCam(fixed, luma, 4)
+            }
+        }, 150)
+    }
+
+    private fun matchOnCam(f: Fixed?, goal: Float, left: Int) {
+        cam.postDelayed({
+            val l = lens
+            val on = f != null && f === fixed && l != null && !fast && settings.ev == f.ev
+            if (on) {
+                val off = (goal / luma.coerceAtLeast(1f)).toDouble().pow(1 / TONE).coerceIn(0.5, 4.0)
+                f!!.light = min(f.light * off, longest(l!!).toDouble() * highestIso(l))
+                repeatOnCam()
+            }
+            if (on && left > 1) matchOnCam(f, goal, left - 1) else if (preview.grab === meter) preview.grab = null
+        }, 200)
+    }
+
+    /** At 120 and 240 the main camera of ctwo silently stops at ISO 6400, whatever the request says. */
+    fun highestIso(l: Lens, mode: Mode = this.mode) =
+        if (videoSpec(l, mode)?.highSpeed == true) min(l.iso.upper, FAST_ISO) else l.iso.upper
+
     private fun focusOnCam(b: CaptureRequest.Builder, l: Lens, distance: Float) {
         b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
         b.set(CaptureRequest.LENS_FOCUS_DISTANCE, distance.coerceIn(0f, l.minFocus))
@@ -430,9 +483,26 @@ class Engine(
     fun longest(l: Lens, mode: Mode = this.mode) =
         videoSpec(l, mode)?.let { min(l.exposure.upper, 1_000_000_000L / it.fps - BLANKING) } ?: l.exposure.upper
 
+    /**
+     * How bright a high speed recording will be over the preview before it, which has more time per
+     * frame. Measured on the main camera of ctwo: in the dark the automatic exposure of the
+     * preview adds some gain it does not report. At 120 and 240 there is none, and it stops at ISO 6400. With manual
+     * values, and on the front camera, both look the same.
+     */
+    private fun recordedLight(l: Lens): Float {
+        if (upcoming == null || fast || l.front || fixed != null) return 1f
+        if (manualMode() && (settings.iso != null || settings.exposure != null)) return 1f
+        val now = iso.toDouble() * exposure
+        val most = longest(l).toDouble() * highestIso(l)
+        // The automatic exposure makes up for the gain while it can; locked values cannot.
+        // Nothing in good light, and all of it five stops below.
+        val hidden = 1 - HIDDEN * (log2(now / GOOD_LIGHT) / 5).coerceIn(0.0, 1.0)
+        return min(1.0, (if (held) min(now, most) else most) * hidden / now).pow(TONE).toFloat()
+    }
+
     private fun exposureOnCam(b: CaptureRequest.Builder, l: Lens, iso: Int, exp: Long, minFrame: Long) {
         b.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
-        b.set(CaptureRequest.SENSOR_SENSITIVITY, iso.coerceIn(l.iso.lower, l.iso.upper))
+        b.set(CaptureRequest.SENSOR_SENSITIVITY, iso.coerceIn(l.iso.lower, highestIso(l)))
         b.set(CaptureRequest.SENSOR_EXPOSURE_TIME, exp.coerceIn(l.exposure.lower, l.exposure.upper))
         b.set(CaptureRequest.SENSOR_FRAME_DURATION, max(exp, minFrame))
     }
@@ -468,7 +538,7 @@ class Engine(
             val b = requestOnCam(if (recorder != null) CameraDevice.TEMPLATE_RECORD else CameraDevice.TEMPLATE_PREVIEW)
                 ?: return
             b.addTarget(surface ?: return)
-            recorder?.takeIf { it.active && !it.ending && it.spec.lapse == 1 }?.let { b.addTarget(it.surface) }
+            recorder?.takeIf { (it.active || it.ready && it.spec.highSpeed) && !it.ending && it.spec.lapse == 1 }?.let { b.addTarget(it.surface) }
             if (s is CameraConstrainedHighSpeedCaptureSession) {
                 s.setRepeatingBurst(s.createHighSpeedRequestList(b.build()), results, cam)
             } else {
@@ -492,6 +562,7 @@ class Engine(
                 listener.onFocus(af)
             }
             aeState = r.get(CaptureResult.CONTROL_AE_STATE) ?: 0
+            lens?.let { preview.light = recordedLight(it) }
             distance = r.get(CaptureResult.LENS_FOCUS_DISTANCE) ?: 0f
             recorder?.telemetry?.frame(r)
             r.get(CaptureResult.SENSOR_TIMESTAMP)?.let { t ->
@@ -529,6 +600,7 @@ class Engine(
             held = true
             repeatOnCam()
             listener.onHeld()
+            if (upcoming != null) matchOnCam()
         }
     }
 
@@ -1056,7 +1128,8 @@ class Engine(
         val d = device ?: return
         val l = lens ?: return
         fast = highSpeed
-        fixed = if (highSpeed && held) Fixed(iso.toDouble() * exposure, exposure, settings.ev, distance) else null
+        if (!held) fixed = null
+        else if (highSpeed && fixed == null) fixed = Fixed(iso.toDouble() * exposure, exposure, settings.ev, distance)
         session = null
         recorder?.release()
         recorder = null
@@ -1072,12 +1145,23 @@ class Engine(
     private fun recordOnCam() {
         val r = recorder ?: return
         try {
-            r.start(lens?.let { jpegRotation(it) } ?: 90, location, cam)
-            if (r.spec.highSpeed) {
-                // The first frames come unevenly while the camera picks up speed: leave them out.
-                r.togglePause()
-                cam.postDelayed({ if (r === recorder && r.paused) r.togglePause().also { listener.onRecording(true) } }, 500)
-            }
+            r.prepare(lens?.let { jpegRotation(it) } ?: 90, location)
+            if (!r.spec.highSpeed) return startOnCam(r)
+            // The first frames come unevenly while the camera picks up speed: the recorder drops them.
+            // It cannot start paused, because Android ignores a resume that comes before the first
+            // encoded frame, nor can the preview run alone, because that hangs the camera of ctwo.
+            repeatOnCam()
+            cam.postDelayed({ if (r === recorder && !r.active) startOnCam(r) }, 500)
+        } catch (e: Exception) {
+            r.cancel()
+            fail(R.string.error_record, e)
+            if (fast) sessionAgainOnCam(false)
+        }
+    }
+
+    private fun startOnCam(r: Recorder) {
+        try {
+            r.start(cam)
             repeatOnCam()
             if (r.spec.lapse > 1) cam.post(lapseTick)
             listener.onRecording(true)
@@ -1153,6 +1237,12 @@ class Engine(
 
     companion object {
         private const val BLANKING = 600_000L
+        private const val FAST_ISO = 6400
+        private const val HIDDEN = 0.33
+        /** ISO by nanoseconds of a well lit scene. */
+        private const val GOOD_LIGHT = 2e9
+        /** From light to pixel value, around the middle tones. */
+        private const val TONE = 0.77
         private const val TAG = "CtwoCamera"
         private const val HDR = 2.83f  // 1.5 stops
 
