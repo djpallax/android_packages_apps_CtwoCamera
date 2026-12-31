@@ -11,8 +11,8 @@ Usa Camera2 directamente, sin bibliotecas de cámara intermedias.
 | Noche | 12 RAW a mano o 16 apoyado, con tiempos largos; guarda también el DNG fusionado | física |
 | Retrato | desenfoque en vivo de la cámara | física |
 | Pro | ISO, tiempo, foco, temperatura de color, EV, RAW + JPEG, horquillado de 3 o 5 | física |
-| Video | hasta 4K60, HLG10, estabilización, pausa, foto durante el video a 30 fps | lógica a 30 fps; física a 60 |
-| Video Pro | lo anterior con controles manuales y perfil plano, hasta 1080p a 240 | física |
+| Video | hasta 4K60, HLG10, estabilización, pausa, foto durante el video a 30 fps. Cambia de lente mientras graba | lógica en Auto y a 30 fps; física a 24 y 60 |
+| Video Pro | lo anterior con controles manuales y perfil plano, hasta 1080p a 240. El zoom queda en las cámaras que tienen los fps elegidos | física |
 | Cámara lenta | 1080p y 720p, a 120 y 240 (120 en la frontal) | principal física |
 | Cámara rápida | 5x a 300x | lógica |
 | Panorámica | une cuadros de la vista previa mientras se barre | principal física |
@@ -26,9 +26,10 @@ Además: lectura de QR y códigos, estilos, cuadrícula, nivel, histograma, resa
 - Mantener apretado fija foco y luz hasta el próximo toque.
 - Deslizar sobre los botones de lente abre la regla de zoom.
 - El botón con borde de arriba abre la proporción (4:3, 16:9, 20:9, 1:1), la resolución y los cuadros por segundo.
+- En Video, con los fps en Auto se cambia de lente sin cortes. A 24 o 60 fijos la app abre la otra cámara: la imagen se detiene cerca de medio segundo y el sonido sigue.
 
 ## Código
-- `Lens.kt`: qué puede cada cámara, leído del teléfono. `Engine.kt`: sesión, pedidos, fotos y ráfagas. `Recorder.kt`: video. `Preview.kt`: vista previa por GPU. `Storage.kt`: guardado. `Telemetry.kt`: registro por cuadro. `MainActivity.kt`: pantalla.
+- `Lens.kt`: qué puede cada cámara, leído del teléfono. `Engine.kt`: sesión, pedidos, fotos y ráfagas. `Recorder.kt`: video. `Preview.kt`: vista previa por GPU. `Storage.kt`: guardado. `SettingsScreen.kt`: ajustes. `Telemetry.kt`: registro por cuadro. `MainActivity.kt`: pantalla.
 - `jni/raw.cpp`: fusión y revelado RAW. `jni/image.cpp`: panorámica, documento, estilos, estelas.
 - `prueba/`: pruebas en la PC. `tools/informe.py`: resume el registro de un video.
 
