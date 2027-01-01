@@ -57,6 +57,7 @@ import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.roundToInt
 
@@ -342,11 +343,13 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
         setOnClickListener { click() }
     }
 
-    private fun row() = LinearLayout(this).apply { gravity = Gravity.CENTER }
+    private fun row() = LinearLayout(this).apply { gravity = Gravity.CENTER; clipChildren = false }
 
     private fun scroll(r: LinearLayout) = HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled = false
         isFillViewport = true
+        clipChildren = false
+        clipToPadding = false
         addView(r, ViewGroup.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
     }
 
@@ -722,6 +725,7 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
 
     private fun showLenses() {
         lensRow.removeAllViews()
+        turnButtons(false)
         if (front || mode == Mode.PANORAMA) return
         val main = mainLens(lenses.filter { !it.logical }) ?: return
         // Slow motion stays in the main camera, the only one of the back that has it.
@@ -734,6 +738,7 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
         zoomBar.high = highest
         zoomBar.stops = steps
         zoomBar.set(factor)
+        turnButtons(false)
     }
 
     // ----------------------------------------------------------- shape and size
@@ -1204,7 +1209,9 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
         downAt = e.timestamp
         for (i in 0..2) g[i] += (e.values[i] - g[i]) * k
         val (x, y, z) = g
-        if (abs(z) > 9f) {
+        // Pointing down at a table or up at the sky there is still a side that hangs lower. Only
+        // within some 10 degrees of flat is it a guess, and then the last one holds.
+        if (hypot(x, y) < 1.7f) {
             overlay.level = null
             return
         }
@@ -1212,14 +1219,32 @@ open class MainActivity : Activity(), Engine.Listener, SensorEventListener {
         val turn = (Math.toDegrees(atan2(-x.toDouble(), y.toDouble())) + 360) % 360
         val near = ((turn + 45) / 90).toInt() % 4 * 90
         val off = abs(((turn - near + 540) % 360) - 180)
-        if (off < 35 && !engine.recording) engine.rotation = near
-        if (settings.level) {
+        if (off < 35 && !engine.recording && engine.rotation != near) {
+            engine.rotation = near
+            turnButtons(true)
+        }
+        if (abs(z) > 9f) {
+            overlay.level = null
+        } else if (settings.level) {
             val nearest = (turn / 90).roundToInt() * 90
             val a = (nearest - turn).toFloat() + if (nearest % 180 == 90) 90f else 0f
             if (abs(a - (overlay.level ?: -1f)) > 0.05f) {
                 overlay.level = a
                 overlay.invalidate()
             }
+        }
+    }
+
+    /** The screen stays in portrait: what fits turns in its place, to be read with the phone on its side. */
+    private fun turnButtons(smooth: Boolean) {
+        val to = ((540 - engine.rotation) % 360 - 180).toFloat()
+        val all = listOf<View>(thumb, side) + listOf(top, lensRow).flatMap { r -> (0 until r.childCount).map { r.getChildAt(it) } }
+        for (v in all) {
+            // A long label would run over the ones next to it.
+            val a = if (v is TextView && v.text.length > 6) 0f else to
+            v.animate().cancel()
+            if (!smooth) v.rotation = a
+            else v.animate().rotationBy(((a - v.rotation) % 360 + 540) % 360 - 180).setDuration(200).start()
         }
     }
 
