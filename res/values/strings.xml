@@ -110,7 +110,7 @@
     <string name="set_level_text">A line that tells when the phone is straight.</string>
     <string name="set_sound_text">When taking a photo and when recording.</string>
     <string name="set_location_text">Adds the place to photos and videos. Whoever gets the file can see it.</string>
-    <string name="set_telemetry_text">For testing. Saves the camera and motion data of each video on the phone, and adds a button to mark a moment with a problem.</string>
+    <string name="set_telemetry_text">For testing. Saves the camera and motion data of each video on the phone, and adds a button to mark a moment with a problem. Also keeps the RAW frames of each improved photo, about 200 MB each, to train the network.</string>
     <string name="set_reset">Reset settings</string>
     <string name="set_reset_text">Back to how the app came.</string>
     <string name="set_reset_ask">Your photos and videos are not touched.</string>

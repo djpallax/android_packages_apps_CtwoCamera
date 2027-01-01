@@ -26,6 +26,9 @@ object Native {
     /** The most cores the engine takes, or 0 for all. */
     @JvmStatic external fun threads(most: Int)
 
+    /** The network for the NPU that cleans the bursts, and the file where it can keep it compiled. */
+    @JvmStatic external fun network(data: ByteArray, cache: String)
+
     @JvmStatic external fun burstCreate(w: Int, h: Int): Long
     @JvmStatic external fun burstAdd(handle: Long, raw: ByteBuffer, rowStride: Int): Boolean
 

@@ -4,7 +4,9 @@
      SPDX-License-Identifier: Apache-2.0
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.lineageos.ctwo.camera">
+    package="org.lineageos.ctwo.camera"
+    android:versionCode="38"
+    android:versionName="1.1">
 
     <uses-sdk android:minSdkVersion="34" />
 
@@ -22,10 +24,18 @@
     <uses-feature android:name="android.hardware.camera.any" />
 
     <application
+        android:name=".App"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:largeHeap="true"
         android:theme="@style/Camera">
+
+        <!-- The NPU runtime of the firmware. Without it the engine cleans the photos by itself. -->
+        <uses-native-library android:name="libQnnHtp.so" android:required="false" />
+        <uses-native-library android:name="libQnnHtpPrepare.so" android:required="false" />
+        <uses-native-library android:name="libQnnHtpV73Stub.so" android:required="false" />
+        <uses-native-library android:name="libQnnSystem.so" android:required="false" />
+        <uses-native-library android:name="libcdsprpc.so" android:required="false" />
 
         <activity
             android:name=".MainActivity"

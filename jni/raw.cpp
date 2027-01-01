@@ -185,7 +185,7 @@ void guided(const Plane& g, const Plane& p, int w, int h, int r, float eps, Plan
     boxBlur(gg, w, h, r, mgg);
     boxBlur(gp, w, h, r, mgp);
     for (size_t i = 0; i < n; i++) {
-        float v = mgg[i] - mg[i] * mg[i], c = mgp[i] - mg[i] * mp[i];
+        float v = std::max(mgg[i] - mg[i] * mg[i], 0.f), c = mgp[i] - mg[i] * mp[i];
         gg[i] = c / (v + eps);
         gp[i] = mp[i] - gg[i] * mg[i];
     }
@@ -282,7 +282,8 @@ void denoise(Plane& Y, int w, int h, F var) {
                 for (int x = 0; x < w; x++) {
                     size_t i = size_t(y) * w + x;
                     float v = var(x, y, next[i]), n = 1.5f * holds * v;
-                    float k = std::max(0.f, 1 - n / (energy[i] + 1e-12f));
+                    // A running sum can end up just below zero next to something bright.
+                    float k = std::max(0.f, 1 - n / (std::max(energy[i], 0.f) + 1e-12f));
                     float keep = 1 + (kKeep[j] - 1) * shows(v, next[i]);
                     Y[i] += band[i] * (keep + (1 - keep) * k) * (1 + kLift[j] * k * k);
                 }
@@ -351,7 +352,7 @@ std::vector<float> merge(const std::vector<std::vector<uint16_t>>& frames, int w
         });
         boxBlur(diff, gw, gh, 1, blur);
         if (!measured) {
-            // Some cameras declare less than they have. The calmest tiles hold nothing but noise:
+            // What cameras declare can be far off. The calmest tiles hold nothing but noise:
             // take them at several levels of light, and fit the two terms.
             measured = true;
             constexpr int kBlock = 32, kLevels = 5;
@@ -385,9 +386,11 @@ std::vector<float> merge(const std::vector<std::vector<uint16_t>>& frames, int w
                 double S = det > 1e-9 * ll * one ? (le * one - e1 * l1) / det : 0, O = one > 0 ? (e1 - S * l1) / one : 0;
                 if (S < 0) { S = 0; O = e1 / one; }
                 if (O < 0) { O = 0; S = ll > 0 ? le / ll : 0; }
-                // Movement can only make it look noisier than it is.
-                noiseS = std::clamp(float(S), p.noiseS, 2 * p.noiseS);
-                noiseO = std::clamp(float(O), p.noiseO, 4 * p.noiseO + p.noiseS * 0.015f);
+                // Movement can only make it look noisier than it is, so less than declared is to be
+                // believed: in the dark the main camera declares over ten times what it has, and
+                // frames that did not match passed for noise.
+                noiseS = std::clamp(float(S), 0.1f * p.noiseS, 2 * p.noiseS);
+                noiseO = std::clamp(float(O), 0.02f * p.noiseO, 4 * p.noiseO + p.noiseS * 0.015f);
             }
 #ifdef TUNING
             fprintf(stderr, "noise S %.2e -> %.2e  O %.2e -> %.2e\n", p.noiseS, noiseS, p.noiseO, noiseO);
@@ -427,8 +430,33 @@ std::vector<float> merge(const std::vector<std::vector<uint16_t>>& frames, int w
         stats->noiseO = noiseO;
         stats->reference = ref;
         stats->usedPct = int(n > 1 ? 100 * used / (double(gw) * gh * (n - 1)) : 100);
+        stats->frames = std::move(wsum);
     }
     return acc;
+}
+
+void defects(std::vector<float>& raw, int w, int h, const RawParams& p, float neff) {
+    const std::vector<float> in = raw;
+    parallel(h - 4, [&](int a, int b) {
+        for (int y = a + 2; y < b + 2; y++)
+            for (int x = 2; x < w - 2; x++) {
+                size_t i = size_t(y) * w + x;
+                // The second furthest on each side: two defects can touch.
+                float lo = 1e9f, hi = -1e9f, lo2 = 1e9f, hi2 = -1e9f;
+                for (int v = -2; v <= 2; v += 2)
+                    for (int u = -2; u <= 2; u += 2) {
+                        if (!u && !v) continue;
+                        float c = in[i + ptrdiff_t(v) * w + u];
+                        if (c < lo) { lo2 = lo; lo = c; } else if (c < lo2) lo2 = c;
+                        if (c > hi) { hi2 = hi; hi = c; } else if (c > hi2) hi2 = c;
+                    }
+                if (in[i] >= lo2 && in[i] <= hi2) continue;
+                float black = p.black[(y & 1) * 2 + (x & 1)], range = p.white - black;
+                float v = (p.noiseS * std::max((hi2 - black) / range, 0.f) + p.noiseO) / std::max(neff, 1.f);
+                float room = 0.6f * (hi2 - lo2) + 2 * std::sqrt(v) * range;
+                raw[i] = std::clamp(in[i], lo2 - room, hi2 + room);
+            }
+    });
 }
 
 void develop(const std::vector<float>& raw, int w, int h, const RawParams& p, const Shading& sh,

@@ -110,7 +110,7 @@
     <string name="set_level_text">Una línea que avisa cuando el teléfono está derecho.</string>
     <string name="set_sound_text">Al sacar una foto y al grabar.</string>
     <string name="set_location_text">Agrega el lugar a fotos y videos. Quien reciba el archivo puede verlo.</string>
-    <string name="set_telemetry_text">Para pruebas. Guarda en el teléfono los datos de cámara y movimiento de cada video, y agrega un botón para marcar un momento con problemas.</string>
+    <string name="set_telemetry_text">Para pruebas. Guarda en el teléfono los datos de cámara y movimiento de cada video, y agrega un botón para marcar un momento con problemas. También conserva las tomas RAW de cada foto mejorada, unos 200 MB por foto, para entrenar la red.</string>
     <string name="set_reset">Restablecer ajustes</string>
     <string name="set_reset_text">Vuelve a como vino la app.</string>
     <string name="set_reset_ask">Tus fotos y videos no se tocan.</string>

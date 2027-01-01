@@ -5,6 +5,7 @@ android_app {
     name: "CtwoCamera",
     srcs: ["src/**/*.kt"],
     resource_dirs: ["res"],
+    asset_dirs: ["assets"],
     manifest: "AndroidManifest.xml",
     sdk_version: "current",
     product_specific: true,
@@ -21,6 +22,7 @@ cc_library_shared {
     srcs: [
         "jni/bridge.cpp",
         "jni/image.cpp",
+        "jni/npu.cpp",
         "jni/raw.cpp",
     ],
     sdk_version: "current",

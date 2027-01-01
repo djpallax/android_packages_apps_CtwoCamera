@@ -10,8 +10,10 @@
 #include <chrono>
 #include <cstring>
 #include <memory>
+#include <mutex>
 
 #include "engine.h"
+#include "npu.h"
 
 using namespace engine;
 
@@ -27,6 +29,16 @@ struct Burst {
     std::vector<float> merged;
     MergeStats stats;
 };
+
+/** The network that cleans the merged frames. Without one, the engine does it alone. */
+struct Net {
+    std::vector<uint8_t> data;
+    std::string cache;
+    std::mutex use;
+} gNet;
+constexpr int kNetSide = 512;
+constexpr float kNetStrength = 0.9f;  // a little grain looks better than none
+constexpr float kNetLeft = 0.083f;    // share of the noise, as variance, that is left
 
 class Pixels {
   public:
@@ -102,6 +114,15 @@ JNI(jboolean, burstAdd)(JNIEnv* env, jclass, jlong handle, jobject buffer, jint 
     return true;
 }
 
+JNI(void, network)(JNIEnv* env, jclass, jbyteArray jdata, jstring jcache) {
+    std::lock_guard lock(gNet.use);
+    gNet.data.resize(env->GetArrayLength(jdata));
+    env->GetByteArrayRegion(jdata, 0, jsize(gNet.data.size()), reinterpret_cast<jbyte*>(gNet.data.data()));
+    const char* c = env->GetStringUTFChars(jcache, nullptr);
+    gNet.cache = c;
+    env->ReleaseStringUTFChars(jcache, c);
+}
+
 /** params as in Native.kt. Returns {reference, used %, merge ms, develop ms}. */
 JNI(jintArray, burstDevelop)(JNIEnv* env, jclass, jlong handle, jfloatArray jparams, jfloatArray jshading,
                              jint sw, jint sh, jobject bitmap) {
@@ -138,10 +159,26 @@ JNI(jintArray, burstDevelop)(JNIEnv* env, jclass, jlong handle, jfloatArray jpar
         p.noiseO = b->stats.noiseO;
     }
     auto t1 = clock::now();
-    develop(b->merged, b->w, b->h, p, s, 1 + (n - 1) * b->stats.usedPct / 100.f, out.px(), out.stride());
+    float averaged = 1 + (n - 1) * b->stats.usedPct / 100.f;
+    // The merged plane stays as it is: it is what goes to the DNG.
+    std::vector<float> tidy;
+    if (!gNet.data.empty() && n > 1) {
+        std::lock_guard lock(gNet.use);
+        // Only while it works: open it costs little, and the NPU has its own memory.
+        if (auto npu = Npu::open(gNet.data.data(), gNet.data.size(), kNetSide, gNet.cache)) {
+            tidy = b->merged;
+            // The network would take a defect for a detail, and spread it.
+            defects(tidy, b->w, b->h, p, averaged);
+            if (clean(*npu, tidy, b->w, b->h, p, b->stats.frames, kNetStrength)) averaged /= kNetLeft;
+            else tidy.clear();
+        }
+    }
     auto t2 = clock::now();
-    jint r[4] = {b->stats.reference, b->stats.usedPct, ms(t1 - t0), ms(t2 - t1)};
-    LOG("%d frames %dx%d, reference %d, used %d%%, merge %d ms, develop %d ms", n, b->w, b->h, r[0], r[1], r[2], r[3]);
+    develop(tidy.empty() ? b->merged : tidy, b->w, b->h, p, s, averaged, out.px(), out.stride());
+    auto t3 = clock::now();
+    jint r[4] = {b->stats.reference, b->stats.usedPct, ms(t1 - t0), ms(t3 - t1)};
+    LOG("%d frames %dx%d, reference %d, used %d%%, merge %d ms, NPU %d ms%s, develop %d ms", n, b->w, b->h, r[0], r[1], r[2],
+        ms(t2 - t1), tidy.empty() ? " (not used)" : "", ms(t3 - t2));
     jintArray a = env->NewIntArray(4);
     env->SetIntArrayRegion(a, 0, 4, r);
     return a;

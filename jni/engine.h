@@ -38,6 +38,7 @@ struct MergeStats {
     float noiseS = 0, noiseO = 0;  // as measured, at least what the sensor declares
     int reference = 0;
     int usedPct = 0;
+    std::vector<float> frames;  // averaged in each 2x2 quad: the noise left is that much less
 };
 
 /**
@@ -46,6 +47,9 @@ struct MergeStats {
  */
 std::vector<float> merge(const std::vector<std::vector<uint16_t>>& frames, int w, int h,
                          const RawParams& p, MergeStats* stats);
+
+/** Brings the pixels far from all their neighbours of the same colour back to them. neff: averaged frames. */
+void defects(std::vector<float>& raw, int w, int h, const RawParams& p, float neff);
 
 /** Develops a Bayer plane to RGBA (R in the low byte). neff: averaged frames. */
 void develop(const std::vector<float>& raw, int w, int h, const RawParams& p, const Shading& s,

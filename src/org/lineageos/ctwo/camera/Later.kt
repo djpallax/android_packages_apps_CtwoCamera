@@ -27,7 +27,7 @@ import java.nio.channels.FileChannel
  * one is kept here.
  */
 class Later(private val context: Context) {
-    /** Bursts stay after the improvement, to study them. */
+    /** Bursts go to a folder a computer can read after the improvement, to train the network with them. */
     private val keep get() = Settings(context).telemetry
     val taste = Taste(context.filesDir)
     private val root = File(context.filesDir, "later").apply { mkdirs() }
@@ -99,7 +99,7 @@ class Later(private val context: Context) {
                 if (!develop(better)) {
                     info.put("kept", true).put("done", true)
                     save(dir, info)
-                    if (!keep) File(dir, RAW).delete()
+                    release()
                     File(dir, GO).delete()
                     return
                 }
@@ -124,8 +124,23 @@ class Later(private val context: Context) {
             }
             info.put("uri", target.toString()).put("done", true)
             save(dir, info)
-            if (!keep) File(dir, RAW).delete()
+            release()
             File(dir, GO).delete()
+        }
+
+        /** The burst is no longer needed here. */
+        private fun release() {
+            val raw = File(dir, RAW)
+            val to = File(context.getExternalFilesDir(null), "bursts/$id")
+            if (keep && room) try {
+                to.mkdirs()
+                // The description goes last: a folder without it was cut halfway.
+                for (f in listOf(raw, original, File(dir, INFO))) f.copyTo(File(to, f.name), overwrite = true)
+            } catch (e: IOException) {
+                Log.w(TAG, "$id: not kept", e)
+                to.deleteRecursively()
+            }
+            raw.delete()
         }
 
         /** False when the user would rather have what the camera made. */
